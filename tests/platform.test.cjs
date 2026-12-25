@@ -1,0 +1,248 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+
+const root = path.join(__dirname, "..");
+const html = fs.readFileSync(path.join(root, "LEARN_FREE_Global.html"), "utf8");
+const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+
+function createPlatform({ saved = null, failWrite = false, fetchImpl } = {}) {
+  const elements = new Map();
+  const listeners = new Map();
+  let storedFavorites = saved;
+  let storedContributions = null;
+
+  const ids = [
+    "pathGrid", "topicGrid", "principleGrid", "resourceList",
+    "sourceFilter", "sourceCategory", "year", "langBtn", "globalSearch",
+    "searchBtn", "searchStatus", "searchResults", "researchFilters", "researchSubject",
+    "researchYearFrom", "researchYearTo", "researchAccess", "suggestForm", "suggestTitle",
+    "suggestAuthors", "suggestUrl", "suggestIdentifier", "suggestNote", "rightsConfirm",
+    "contributionType", "contributionLanguage", "contributionLicense", "contributionCount",
+    "contributionDrafts", "exportContributions", "suggestStatus", "courseSearch", "courseSubject",
+    "courseLevel", "courseLanguage", "savedOnlyBtn", "courseGrid",
+    "catalogStatus"
+  ];
+
+  for (const id of ids) {
+    elements.set(id, {
+      value: id === "sourceCategory" ? "all" : "",
+      innerHTML: "",
+      textContent: "",
+      dataset: id === "exportContributions" ? { contributionCopy: "exportContributions" } : {},
+      attributes: {},
+      setAttribute(name, value) {
+        this.attributes[name] = value;
+      },
+      addEventListener(type, handler) {
+        listeners.set(`${id}:${type}`, handler);
+      }
+    });
+  }
+
+  const pathLabels = ["eyebrow", "title", "intro", "nav"]
+    .map(key => ({ dataset: { pathI: key }, textContent: "" }));
+  const catalogLabels = ["navCatalog", "eyebrow", "title", "intro"]
+    .map(key => ({ dataset: { catalogI: key }, textContent: "" }));
+
+  const document = {
+    documentElement: {},
+    body: { classList: { toggle() {} } },
+    getElementById(id) {
+      if (!elements.has(id)) {
+        elements.set(id, {
+          value: "",
+          innerHTML: "",
+          attributes: {},
+          setAttribute(name, value) {
+            this.attributes[name] = value;
+          },
+          addEventListener() {}
+        });
+      }
+      return elements.get(id);
+    },
+    querySelectorAll(selector) {
+      if (selector === "[data-path-i]") return pathLabels;
+      if (selector === "[data-catalog-i]") return catalogLabels;
+      if (selector === "[data-contribution-copy]") return [elements.get("exportContributions")];
+      return [];
+    }
+  };
+
+  const localStorage = {
+    getItem(key) {
+      return key === "learnfree_suggestions" ? storedContributions : storedFavorites;
+    },
+    setItem(key, value) {
+      if (failWrite) throw new Error("storage blocked");
+      if (key === "learnfree_suggestions") storedContributions = value;
+      else storedFavorites = value;
+    }
+  };
+
+  vm.runInNewContext(script, {
+    document,
+    Date,
+    Promise,
+    Set,
+    URL,
+    console,
+    localStorage,
+    navigator: {},
+    location: { protocol: "file:" },
+    fetch: fetchImpl || (() => {
+      throw new Error("The catalog must not fetch during startup.");
+    })
+  });
+
+  return {
+    elements,
+    listeners,
+    pathLabels,
+    catalogLabels,
+    getStoredFavorites: () => storedFavorites,
+    getStoredContributions: () => storedContributions
+  };
+}
+
+function cardCount(markup) {
+  return (markup.match(/<article class="card">/g) || []).length;
+}
+
+test("the embedded application script is valid JavaScript", () => {
+  assert.ok(script, "Expected one inline application script.");
+  assert.doesNotThrow(() => new vm.Script(script));
+});
+
+test("the learning catalog supports search and combined filters", () => {
+  const { elements, listeners } = createPlatform();
+  assert.equal(cardCount(elements.get("courseGrid").innerHTML), 14);
+
+  elements.get("courseSearch").value = "CS50";
+  listeners.get("courseSearch:input")();
+  assert.equal(cardCount(elements.get("courseGrid").innerHTML), 2);
+
+  elements.get("courseSearch").value = "";
+  elements.get("courseSubject").value = "math";
+  elements.get("courseLanguage").value = "en";
+  listeners.get("courseSubject:change")();
+  listeners.get("courseLanguage:change")();
+  assert.equal(cardCount(elements.get("courseGrid").innerHTML), 1);
+});
+
+test("saved resources persist and can be filtered", () => {
+  const first = createPlatform();
+  first.listeners.get("courseGrid:click")({
+    target: { closest: () => ({ dataset: { courseSave: "cs50x" } }) }
+  });
+  assert.match(first.getStoredFavorites(), /cs50x/);
+
+  const restored = createPlatform({ saved: first.getStoredFavorites() });
+  restored.listeners.get("savedOnlyBtn:click")();
+  assert.equal(cardCount(restored.elements.get("courseGrid").innerHTML), 1);
+  assert.match(restored.elements.get("courseGrid").innerHTML, /CS50x/);
+});
+
+test("the catalog and learning paths switch to Arabic", () => {
+  const { elements, listeners, catalogLabels } = createPlatform();
+  listeners.get("langBtn:click")();
+  assert.match(elements.get("courseGrid").innerHTML, /مقدمة في علوم الحاسوب/);
+  assert.ok(catalogLabels.some(label => label.textContent === "اعثر على درسك التالي."));
+});
+
+test("favorite storage failures are disclosed without losing the page", () => {
+  const { elements, listeners } = createPlatform({ failWrite: true });
+  listeners.get("courseGrid:click")({
+    target: { closest: () => ({ dataset: { courseSave: "cs50x" } }) }
+  });
+  assert.match(elements.get("catalogStatus").textContent, /Browser storage is unavailable/);
+  assert.match(elements.get("courseGrid").innerHTML, />Save</);
+});
+
+test("research results can be filtered by subject, year, and verified open access", async () => {
+  const fetchImpl = url => {
+    const body = url.includes("api.openalex.org")
+      ? { results: [
+          { title: "Open biology study", publication_year: 2022, doi: "https://doi.org/10/open", open_access: { is_oa: true }, primary_topic: { field: { display_name: "Biology" } }, authorships: [] },
+          { title: "Older biology study", publication_year: 2018, doi: "https://doi.org/10/old", open_access: { is_oa: true }, primary_topic: { field: { display_name: "Biology" } }, authorships: [] },
+          { title: "Closed biology study", publication_year: 2023, doi: "https://doi.org/10/closed", open_access: { is_oa: false }, primary_topic: { field: { display_name: "Biology" } }, authorships: [] }
+        ] }
+      : url.includes("api.crossref.org")
+        ? { message: { items: [] } }
+        : { resultList: { result: [
+            { title: "Open medical study", firstPublicationDate: "2023-02-01", doi: "10/medical", isOpenAccess: "Y", meshHeadingList: { meshHeading: [{ descriptorName: "Biology" }] } }
+          ] } };
+    return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+  };
+  const { elements, listeners } = createPlatform({ fetchImpl });
+  elements.get("globalSearch").value = "biology";
+  elements.get("researchSubject").value = "biology";
+  elements.get("researchYearFrom").value = "2020";
+  elements.get("researchYearTo").value = "2024";
+  elements.get("researchAccess").value = "open";
+
+  await listeners.get("searchBtn:click")();
+
+  const results = elements.get("searchResults").innerHTML;
+  assert.match(results, /Open biology study/);
+  assert.match(results, /Open medical study/);
+  assert.doesNotMatch(results, /Older biology study|Closed biology study/);
+});
+
+test("research filters are translated when switching to Arabic", () => {
+  const { elements, listeners } = createPlatform();
+  listeners.get("langBtn:click")();
+  assert.equal(elements.get("researchSubject").placeholder, "التصفية حسب التخصص…");
+  assert.match(elements.get("researchAccess").innerHTML, /المتاح وصوله المفتوح فقط/);
+  assert.equal(elements.get("researchYearFrom").attributes["aria-label"], "سنة النشر من");
+});
+
+test("knowledge contributions save structured metadata only after rights confirmation", () => {
+  const { elements, listeners, getStoredContributions } = createPlatform();
+  const submit = () => listeners.get("suggestForm:submit")({
+    preventDefault() {},
+    target: { reset() {} }
+  });
+  elements.get("suggestTitle").value = "A research paper";
+  elements.get("suggestAuthors").value = "A. Researcher";
+  elements.get("suggestUrl").value = "https://example.org/paper";
+  elements.get("suggestIdentifier").value = "10.1234/example";
+  elements.get("contributionType").value = "research";
+  elements.get("contributionLanguage").value = "en";
+  elements.get("contributionLicense").value = "open";
+
+  submit();
+  assert.equal(getStoredContributions(), null);
+  assert.match(elements.get("suggestStatus").innerHTML, /Confirm the rights notice/);
+
+  elements.get("rightsConfirm").checked = true;
+  elements.get("suggestUrl").value = "javascript:alert(1)";
+  submit();
+  assert.equal(getStoredContributions(), null);
+  assert.match(elements.get("suggestStatus").innerHTML, /valid public http or https/);
+
+  elements.get("suggestUrl").value = "https://example.org/paper";
+  submit();
+  const [record] = JSON.parse(getStoredContributions());
+  assert.equal(record.status, "local-draft");
+  assert.equal(record.identifier, "10.1234/example");
+  assert.equal(record.license, "open");
+  assert.match(elements.get("suggestStatus").innerHTML, /saved in this browser only/);
+  assert.match(elements.get("contributionDrafts").innerHTML, /A research paper/);
+});
+
+test("contribution form labels and record types switch to Arabic", () => {
+  const { elements, listeners } = createPlatform();
+  listeners.get("langBtn:click")();
+  assert.equal(elements.get("contributionType").innerHTML.includes("بحث أو مقالة"), true);
+  assert.equal(elements.get("exportContributions").textContent, "تصدير المسودات كـ JSON");
+});
+
+test("the web app manifest is valid JSON and points to the app entry", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.webmanifest"), "utf8"));
+  assert.equal(manifest.start_url, "./LEARN_FREE_Global.html");
+  assert.ok(manifest.icons.some(icon => icon.src === "./learnfree-icon.svg"));
+});

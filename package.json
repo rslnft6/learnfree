@@ -1,0 +1,9 @@
+{
+  "name": "learn-free-open-knowledge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A privacy-first, multilingual directory for free learning resources.",
+  "scripts": {
+    "test": "node --test tests/*.test.cjs"
+  }
+}

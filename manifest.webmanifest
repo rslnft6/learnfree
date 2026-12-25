@@ -1,0 +1,20 @@
+{
+  "id": "./LEARN_FREE_Global.html",
+  "name": "LEARN FREE — Open Knowledge",
+  "short_name": "LEARN FREE",
+  "description": "Explore free learning resources, research and open knowledge.",
+  "lang": "en",
+  "start_url": "./LEARN_FREE_Global.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#07111f",
+  "theme_color": "#07111f",
+  "icons": [
+    {
+      "src": "./learnfree-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
