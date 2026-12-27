@@ -288,11 +288,12 @@ test("the new app searches providers and omits unsafe result links", async () =>
   const ids = [
     "headline", "lang", "query", "field-grid", "resource-grid", "type", "search-form",
     "year", "open-only", "status", "results", "suggest-form", "export-saved", "suggest-status",
-    "directory-kind", "directory-field", "directory-query", "directory-form", "directory-status", "directory-results"
+    "directory-kind", "directory-field", "directory-query", "directory-institution", "directory-affiliation-wrap",
+    "directory-form", "directory-status", "directory-results"
   ];
   const elements = new Map(ids.map(id => [id, {
     value: id === "type" ? "all" : id === "directory-kind" ? "scientists" : id === "directory-field" ? "all" : "",
-    innerHTML: "", textContent: "", dataset: {},
+    innerHTML: "", textContent: "", dataset: {}, hidden: false,
     addEventListener(type, handler) { listeners.set(`${id}:${type}`, handler); }
   }]));
   const document = {
@@ -300,8 +301,10 @@ test("the new app searches providers and omits unsafe result links", async () =>
     querySelector(selector) { return elements.get(selector.slice(1)); },
     querySelectorAll() { return []; }
   };
+  const requests = [];
   const fetch = url => {
     const requestUrl = String(url);
+    requests.push(requestUrl);
     if (requestUrl.includes("api.openalex.org/authors")) {
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ results: [
         { id: "https://openalex.org/A123", display_name: "A. Scientist", orcid: "https://orcid.org/0000-0000-0000-0001", works_count: 42, cited_by_count: 900, x_concepts: [{ display_name: "History of science" }], last_known_institutions: [{ display_name: "Example University" }] }
@@ -401,7 +404,22 @@ test("the new app searches providers and omits unsafe result links", async () =>
   assert.match(elements.get("directory-results").innerHTML, /A\. Scientist/);
   assert.match(elements.get("directory-status").textContent, /Found/);
 
+  elements.get("directory-query").value = "History";
+  elements.get("directory-institution").value = "Example University";
+  await listeners.get("directory-form:submit")({ preventDefault() {} });
+  assert.match(elements.get("directory-status").textContent, /Example University/);
+  const affiliationSearch = requests.map(url => new URL(url)).find(url =>
+    url.hostname === "api.openalex.org" &&
+    url.pathname === "/authors" &&
+    url.searchParams.has("filter")
+  );
+  assert.ok(affiliationSearch);
+  assert.equal(affiliationSearch.searchParams.get("filter"), "last_known_institutions.id:I123");
+  assert.equal(affiliationSearch.searchParams.get("search"), "History History & archaeology");
+
   elements.get("directory-kind").value = "universities";
+  listeners.get("directory-kind:change")();
+  assert.equal(elements.get("directory-affiliation-wrap").hidden, true);
   await listeners.get("directory-form:submit")({ preventDefault() {} });
   assert.match(elements.get("directory-results").innerHTML, /Example University/);
 
