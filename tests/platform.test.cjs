@@ -246,6 +246,7 @@ test("the web app manifest is valid JSON and points to the app entry", () => {
   assert.equal(manifest.start_url, "./index.html");
   assert.ok(manifest.icons.some(icon => icon.src === "./learnfree-icon.svg"));
   const entry = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  assert.match(entry, /<html lang="ar" dir="rtl" translate="yes">/);
   assert.match(entry, /<link rel="manifest" href="\.\/manifest\.webmanifest">/);
   assert.match(entry, /<script src="\.\/app\.js" defer><\/script>/);
 });
@@ -300,6 +301,21 @@ test("the new app searches providers and omits unsafe result links", async () =>
   };
   const fetch = url => {
     const requestUrl = String(url);
+    if (requestUrl.includes("api.openalex.org/authors")) {
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ results: [
+        { id: "https://openalex.org/A123", display_name: "A. Scientist", orcid: "https://orcid.org/0000-0000-0000-0001", works_count: 42, cited_by_count: 900, x_concepts: [{ display_name: "History of science" }], last_known_institutions: [{ display_name: "Example University" }] }
+      ] }) });
+    }
+    if (requestUrl.includes("api.openalex.org/institutions")) {
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ results: [
+        { id: "https://openalex.org/I123", display_name: "Example University", country_code: "EG", type: "education", homepage_url: "https://example.edu", works_count: 700 }
+      ] }) });
+    }
+    if (new URL(requestUrl).searchParams.get("filter") === "type:book") {
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ results: [
+        { id: "https://openalex.org/W123", title: "Academic book result", publication_year: 2023, authorships: [{ author: { display_name: "A. Author" } }], open_access: { is_oa: true } }
+      ] }) });
+    }
     if (requestUrl.includes("/api/search/arxiv")) {
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ results: [
         { id: "https://arxiv.org/abs/1234.56789", title: "arXiv learning paper", authors: "A. Author", year: "2025", url: "https://arxiv.org/abs/1234.56789", is_oa: true }
@@ -361,4 +377,20 @@ test("the new app searches providers and omits unsafe result links", async () =>
   assert.equal(document.documentElement.lang, "en");
   assert.equal(elements.get("type").value, "courses");
   assert.match(elements.get("results").innerHTML, /No unified course catalog is connected/);
+
+  elements.get("type").value = "people";
+  listeners.get("search-form:submit")({ preventDefault() {} });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.match(elements.get("results").innerHTML, /A\. Scientist/);
+  assert.match(elements.get("results").innerHTML, /History of science/);
+
+  elements.get("type").value = "universities";
+  listeners.get("search-form:submit")({ preventDefault() {} });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.match(elements.get("results").innerHTML, /Example University/);
+
+  elements.get("type").value = "books";
+  listeners.get("search-form:submit")({ preventDefault() {} });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.match(elements.get("results").innerHTML, /Academic book result/);
 });

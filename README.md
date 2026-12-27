@@ -34,13 +34,14 @@ Rooms are public and use anonymous display names; do not post private or sensiti
 Federated search runs independent public APIs in parallel and shows partial results if a provider is unavailable:
 
 - Research metadata and preprints: OpenAlex, Crossref, Europe PMC, PubMed, OpenAIRE, HAL, arXiv, and community records approved by a moderator.
-- Books and digital collections: Open Library and Internet Archive.
+- Academic books and digital collections: OpenAlex book records, Open Library, and Internet Archive.
 - Data and research outputs: DataCite and Zenodo.
-- People and linked knowledge: Wikidata.
+- Researcher profiles: OpenAlex author records and Wikidata, with source-reported topics, affiliations, work counts, and citation counts when available.
+- Universities and research organizations: OpenAlex institution records, with country, institution type, homepage, and linked work counts when available.
 
-Course discovery links include MIT OpenCourseWare, Harvard Online, Open Yale Courses, Stanford Online, Oxford Podcasts, Coursera, edX, Class Central, OpenStax, OER Commons, and Khan Academy. The curated directory also includes the Bibliotheca Alexandrina, WorldCat, and additional university, library, and heritage collections.
+Course discovery links include MIT OpenCourseWare, Harvard Online, Open Yale Courses, Stanford Online, Oxford Podcasts, Coursera, edX, Class Central, OpenStax, OER Commons, and Khan Academy. The curated directory also includes the Bibliotheca Alexandrina, WorldCat, a research organization registry, and additional university, library, and heritage collections.
 
-Google Scholar, Semantic Scholar, CORE, and BASE are available as query-specific direct-search links. Course catalogs and some other providers also open at their own search pages; these results are not presented as merged results unless a supported API supplies records. API access, terms, rate limits, and uptime vary. There is no single complete index of all human knowledge, and some platforms prohibit or restrict automated federated search. Search results are metadata, not proof of quality, peer review, open licensing, or free full text. Verify the record and rights at the original source.
+Google Scholar, Semantic Scholar, CORE, and BASE are available as query-specific direct-search links. Course catalogs and some other providers also open at their own search pages; these results are not presented as merged results unless a supported API supplies records. Author work and citation counts are descriptive bibliometric signals, not measures of merit or scientific quality. University department structures are not consistently described in global metadata, so records are limited to what each index provides. API access, terms, rate limits, and uptime vary. There is no single complete index of all human knowledge, and some platforms prohibit or restrict automated federated search. Search results are metadata, not proof of quality, peer review, open licensing, or free full text. Verify the record and rights at the original source.
 
 ## Privacy, safety, and limits
 
