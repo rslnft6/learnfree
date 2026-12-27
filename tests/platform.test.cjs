@@ -287,10 +287,11 @@ test("the new app searches providers and omits unsafe result links", async () =>
   const listeners = new Map();
   const ids = [
     "headline", "lang", "query", "field-grid", "resource-grid", "type", "search-form",
-    "year", "open-only", "status", "results", "suggest-form", "export-saved", "suggest-status"
+    "year", "open-only", "status", "results", "suggest-form", "export-saved", "suggest-status",
+    "directory-kind", "directory-field", "directory-query", "directory-form", "directory-status", "directory-results"
   ];
   const elements = new Map(ids.map(id => [id, {
-    value: id === "type" ? "all" : "",
+    value: id === "type" ? "all" : id === "directory-kind" ? "scientists" : id === "directory-field" ? "all" : "",
     innerHTML: "", textContent: "", dataset: {},
     addEventListener(type, handler) { listeners.set(`${id}:${type}`, handler); }
   }]));
@@ -393,4 +394,19 @@ test("the new app searches providers and omits unsafe result links", async () =>
   listeners.get("search-form:submit")({ preventDefault() {} });
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.match(elements.get("results").innerHTML, /Academic book result/);
+
+  elements.get("directory-query").value = "Ibn al-Haytham";
+  elements.get("directory-field").value = "History & archaeology";
+  await listeners.get("directory-form:submit")({ preventDefault() {} });
+  assert.match(elements.get("directory-results").innerHTML, /A\. Scientist/);
+  assert.match(elements.get("directory-status").textContent, /Found/);
+
+  elements.get("directory-kind").value = "universities";
+  await listeners.get("directory-form:submit")({ preventDefault() {} });
+  assert.match(elements.get("directory-results").innerHTML, /Example University/);
+
+  elements.get("directory-kind").value = "libraries";
+  await listeners.get("directory-form:submit")({ preventDefault() {} });
+  assert.match(elements.get("directory-results").innerHTML, /Bibliotheca Alexandrina/);
+  assert.match(elements.get("directory-results").innerHTML, /Library of Congress/);
 });
