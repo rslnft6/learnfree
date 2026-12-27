@@ -1,0 +1,230 @@
+const JSON_HEADERS = {
+  "content-type": "application/json; charset=utf-8",
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "x-frame-options": "DENY"
+};
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+  "img-src 'self' data:",
+  "style-src 'self'",
+  "script-src 'self'",
+  "worker-src 'self'",
+  "connect-src 'self' https://api.openalex.org https://api.crossref.org https://www.ebi.ac.uk https://eutils.ncbi.nlm.nih.gov https://api.openaire.eu https://openlibrary.org https://api.datacite.org https://zenodo.org https://www.wikidata.org",
+  "upgrade-insecure-requests"
+].join("; ");
+const MAX_BODY_BYTES = 12_000;
+const ROOM_ID = /^[a-z0-9][a-z0-9-]{1,39}$/;
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+const error = (message, status = 400) => json({ error: message }, status);
+const trim = value => typeof value === "string" ? value.trim() : "";
+
+async function readJson(request) {
+  const length = Number(request.headers.get("content-length") || 0);
+  if (length > MAX_BODY_BYTES) throw new Error("Request is too large.");
+  const text = await request.text();
+  if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) throw new Error("Request is too large.");
+  try { return JSON.parse(text); } catch { throw new Error("Request body must be valid JSON."); }
+}
+
+function agentReport(submission) {
+  const checks = [
+    { key: "title", label: "Title provided", passed: submission.title.length >= 8 },
+    { key: "authors", label: "Author details provided", passed: submission.authors.length > 0 },
+    { key: "identifier", label: "DOI provided", passed: /^10\.\d{4,9}\/\S+$/i.test(submission.doi) },
+    { key: "abstract", label: "Description provided", passed: submission.abstract.length >= 80 },
+    { key: "source", label: "Secure source URL", passed: submission.source_url.startsWith("https://") }
+  ];
+  return {
+    version: 1,
+    purpose: "metadata_completeness_only",
+    completeness: Math.round(checks.filter(check => check.passed).length / checks.length * 100),
+    checks
+  };
+}
+
+function cleanSubmission(data) {
+  const submission = {
+    title: trim(data?.title),
+    authors: trim(data?.authors),
+    doi: trim(data?.doi).replace(/^https?:\/\/(dx\.)?doi\.org\//i, ""),
+    source_url: trim(data?.source_url),
+    abstract: trim(data?.abstract)
+  };
+  if (submission.title.length < 8 || submission.title.length > 240) throw new Error("Title must be between 8 and 240 characters.");
+  if (submission.authors.length > 400 || submission.abstract.length > 6000) throw new Error("Submission fields exceed their allowed length.");
+  if (!/^https?:\/\//i.test(submission.source_url) || submission.source_url.length > 2000) throw new Error("A public HTTP or HTTPS source URL is required.");
+  try {
+    const url = new URL(submission.source_url);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) throw new Error();
+    submission.source_url = url.href;
+  } catch { throw new Error("Enter a valid public HTTP or HTTPS source URL."); }
+  if (submission.doi && submission.doi.length > 180) throw new Error("DOI is too long.");
+  return submission;
+}
+
+function safeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || !a || a.length !== b.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < a.length; i++) mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return mismatch === 0;
+}
+
+function isModerator(request, env) {
+  const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
+  return safeEqual(token, env.ADMIN_TOKEN);
+}
+
+async function handleApi(request, env, url) {
+  if (!env.DB) return error("Database is not configured. Apply the D1 migration and bind DATABASE.", 503);
+  const origin = request.headers.get("origin");
+  if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && origin && origin !== url.origin) {
+    return error("Cross-origin writes are not allowed.", 403);
+  }
+  if (request.method === "GET" && url.pathname === "/api/health") {
+    await env.DB.prepare("SELECT 1 AS ok").first();
+    return json({ ok: true, service: "learnfree-api", database: "connected" });
+  }
+  if (request.method === "GET" && url.pathname === "/api/rooms") {
+    const { results } = await env.DB.prepare(
+      "SELECT r.id, r.title, r.description, r.created_at, COUNT(m.id) AS message_count FROM rooms r LEFT JOIN messages m ON m.room_id = r.id GROUP BY r.id ORDER BY r.title LIMIT 100"
+    ).all();
+    return json({ rooms: results || [] });
+  }
+
+  const roomMatch = url.pathname.match(/^\/api\/rooms\/([^/]+)\/messages$/);
+  if (roomMatch) {
+    const roomId = decodeURIComponent(roomMatch[1]);
+    if (!ROOM_ID.test(roomId)) return error("Invalid room.");
+    if (request.method === "GET") {
+      const after = Math.max(0, Number(url.searchParams.get("after")) || 0);
+      const room = await env.DB.prepare("SELECT id FROM rooms WHERE id = ?").bind(roomId).first();
+      if (!room) return error("Room not found.", 404);
+      const { results } = await env.DB.prepare(
+        "SELECT id, room_id, author, body, created_at FROM messages WHERE room_id = ? AND id > ? ORDER BY id ASC LIMIT 100"
+      ).bind(roomId, after).all();
+      return json({ messages: results || [] });
+    }
+    if (request.method === "POST") {
+      let data;
+      try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+      const author = trim(data.author), body = trim(data.body);
+      if (author.length < 1 || author.length > 48 || body.length < 1 || body.length > 2000) {
+        return error("Display name (1–48 chars) and message (1–2000 chars) are required.");
+      }
+      const room = await env.DB.prepare("SELECT id FROM rooms WHERE id = ?").bind(roomId).first();
+      if (!room) return error("Room not found.", 404);
+      const result = await env.DB.prepare(
+        "INSERT INTO messages (room_id, author, body) VALUES (?, ?, ?)"
+      ).bind(roomId, author, body).run();
+      const message = await env.DB.prepare(
+        "SELECT id, room_id, author, body, created_at FROM messages WHERE id = ?"
+      ).bind(result.meta.last_row_id).first();
+      return json({ message }, 201);
+    }
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/submissions") {
+    let data;
+    try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+    let submission;
+    try { submission = cleanSubmission(data); } catch (cause) { return error(cause.message); }
+    if (submission.doi) {
+      const duplicate = await env.DB.prepare("SELECT id FROM submissions WHERE lower(doi) = lower(?) AND status != 'rejected'").bind(submission.doi).first();
+      if (duplicate) return error("A submission with this DOI is already in the review workflow.", 409);
+    }
+    const id = crypto.randomUUID();
+    const report = agentReport(submission);
+    await env.DB.prepare(
+      "INSERT INTO submissions (id, title, authors, doi, source_url, abstract, agent_report_json) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    ).bind(id, submission.title, submission.authors, submission.doi || null, submission.source_url, submission.abstract, JSON.stringify(report)).run();
+    return json({ submission: { id, status: "pending", agent_report: report } }, 201);
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/library") {
+    const query = trim(url.searchParams.get("q")).slice(0, 160);
+    const { results } = await env.DB.prepare(
+      "SELECT id, title, authors, doi, source_url, abstract, reviewed_at FROM submissions WHERE status = 'approved' AND (title LIKE ? OR authors LIKE ? OR abstract LIKE ?) ORDER BY reviewed_at DESC LIMIT 20"
+    ).bind(`%${query}%`, `%${query}%`, `%${query}%`).all();
+    return json({ results: results || [] });
+  }
+
+  if (url.pathname.startsWith("/api/admin/")) {
+    if (!env.ADMIN_TOKEN) return error("Moderator access is not configured.", 503);
+    if (!isModerator(request, env)) return error("Moderator authorization required.", 401);
+    if (request.method === "POST" && url.pathname === "/api/admin/rooms") {
+      let data;
+      try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+      const id = trim(data.id), title = trim(data.title), description = trim(data.description);
+      if (!ROOM_ID.test(id) || title.length < 3 || title.length > 100 || description.length < 5 || description.length > 240) {
+        return error("Provide a valid room ID, title (3–100 chars), and description (5–240 chars).");
+      }
+      const exists = await env.DB.prepare("SELECT id FROM rooms WHERE id = ? OR title = ?").bind(id, title).first();
+      if (exists) return error("A room with this ID or title already exists.", 409);
+      await env.DB.prepare("INSERT INTO rooms (id, title, description) VALUES (?, ?, ?)").bind(id, title, description).run();
+      return json({ room: { id, title, description } }, 201);
+    }
+    if (request.method === "GET" && url.pathname === "/api/admin/submissions") {
+      const { results } = await env.DB.prepare(
+        "SELECT id, title, authors, doi, source_url, abstract, agent_report_json, submitted_at FROM submissions WHERE status = 'pending' ORDER BY submitted_at ASC LIMIT 100"
+      ).all();
+      return json({ submissions: (results || []).map(item => ({ ...item, agent_report: JSON.parse(item.agent_report_json) })) });
+    }
+    const deleteMessage = url.pathname.match(/^\/api\/admin\/rooms\/([a-z0-9-]+)\/messages\/(\d+)$/i);
+    if (request.method === "DELETE" && deleteMessage) {
+      const result = await env.DB.prepare("DELETE FROM messages WHERE room_id = ? AND id = ?")
+        .bind(deleteMessage[1], Number(deleteMessage[2])).run();
+      if (!result.meta.changes) return error("Message not found.", 404);
+      return json({ deleted: true });
+    }
+    const reviewMatch = url.pathname.match(/^\/api\/admin\/submissions\/([a-f0-9-]+)\/review$/i);
+    if (request.method === "POST" && reviewMatch) {
+      let data;
+      try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+      const decision = data.decision;
+      if (!["approved", "rejected"].includes(decision)) return error("Decision must be approved or rejected.");
+      const result = await env.DB.prepare(
+        "UPDATE submissions SET status = ?, reviewer_note = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'"
+      ).bind(decision, trim(data.note).slice(0, 1000), reviewMatch[1]).run();
+      if (!result.meta.changes) return error("Pending submission not found.", 404);
+      return json({ id: reviewMatch[1], status: decision });
+    }
+  }
+  return error("API route not found.", 404);
+}
+
+const STATIC_PATHS = new Set([
+  "/", "/index.html", "/app.js", "/community.js", "/styles.css",
+  "/manifest.webmanifest", "/learnfree-icon.svg", "/service-worker.js"
+]);
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    try {
+      if (url.pathname.startsWith("/api/")) return await handleApi(request, env, url);
+      if (request.method === "GET" && STATIC_PATHS.has(url.pathname) && env.ASSETS) {
+        const response = await env.ASSETS.fetch(request);
+        const headers = new Headers(response.headers);
+        headers.set("content-security-policy", CONTENT_SECURITY_POLICY);
+        headers.set("x-content-type-options", "nosniff");
+        headers.set("referrer-policy", "strict-origin-when-cross-origin");
+        headers.set("x-frame-options", "DENY");
+        headers.set("permissions-policy", "camera=(), microphone=(), geolocation=()");
+        return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+      }
+      return error("Not found.", 404);
+    } catch (cause) {
+      console.error("LEARN FREE API request failed.", cause);
+      return error("Service temporarily unavailable.", 500);
+    }
+  }
+};
+
+export { agentReport, cleanSubmission };

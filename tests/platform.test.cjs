@@ -243,6 +243,91 @@ test("contribution form labels and record types switch to Arabic", () => {
 
 test("the web app manifest is valid JSON and points to the app entry", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.webmanifest"), "utf8"));
-  assert.equal(manifest.start_url, "./LEARN_FREE_Global.html");
+  assert.equal(manifest.start_url, "./index.html");
   assert.ok(manifest.icons.some(icon => icon.src === "./learnfree-icon.svg"));
+  const entry = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  assert.match(entry, /<link rel="manifest" href="\.\/manifest\.webmanifest">/);
+  assert.match(entry, /<script src="\.\/app\.js" defer><\/script>/);
+});
+
+test("the new app starts when browser storage is unavailable", () => {
+  const appScript = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const ids = [
+    "headline", "lang", "query", "field-grid", "resource-grid", "type", "search-form",
+    "year", "open-only", "status", "results", "suggest-form", "export-saved", "suggest-status"
+  ];
+  const elements = new Map(ids.map(id => [id, {
+    value: "", innerHTML: "", textContent: "", dataset: {},
+    addEventListener() {}
+  }]));
+  const document = {
+    documentElement: {},
+    querySelector(selector) { return elements.get(selector.slice(1)); },
+    querySelectorAll() { return []; }
+  };
+  assert.doesNotThrow(() => vm.runInNewContext(appScript, {
+    document,
+    navigator: { language: "en" },
+    localStorage: {
+      getItem() { throw new Error("storage blocked"); },
+      setItem() { throw new Error("storage blocked"); }
+    },
+    console: { warn() {}, error() {} },
+    URL,
+    location: { protocol: "file:" }
+  }));
+  assert.equal(document.documentElement.lang, "en");
+  assert.match(elements.get("status").textContent, /Browser storage is unavailable/);
+});
+
+test("the new app searches providers and omits unsafe result links", async () => {
+  const appScript = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const listeners = new Map();
+  const ids = [
+    "headline", "lang", "query", "field-grid", "resource-grid", "type", "search-form",
+    "year", "open-only", "status", "results", "suggest-form", "export-saved", "suggest-status"
+  ];
+  const elements = new Map(ids.map(id => [id, {
+    value: id === "type" ? "all" : "",
+    innerHTML: "", textContent: "", dataset: {},
+    addEventListener(type, handler) { listeners.set(`${id}:${type}`, handler); }
+  }]));
+  const document = {
+    documentElement: {},
+    querySelector(selector) { return elements.get(selector.slice(1)); },
+    querySelectorAll() { return []; }
+  };
+  const fetch = url => {
+    const requestUrl = String(url);
+    if (requestUrl.includes("/api/library")) {
+      return Promise.resolve({ ok: false, status: 503, json: () => Promise.resolve({ error: "Database unavailable" }) });
+    }
+    const body = requestUrl.includes("api.crossref.org")
+      ? { message: { items: [
+          { title: ["Accessible result"], URL: "https://example.org/result", DOI: "10.1/example" },
+          { title: ["Unsafe result"], URL: "javascript:alert(1)" }
+        ] } }
+      : requestUrl.includes("api.openalex.org")
+        ? { results: [] }
+        : { resultList: { result: [] } };
+    return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+  };
+  vm.runInNewContext(appScript, {
+    document,
+    navigator: { language: "en" },
+    localStorage: { getItem: () => null, setItem() {} },
+    console: { warn() {}, error() {} },
+    URL,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    fetch,
+    location: { protocol: "https:", origin: "https://learnfree.example" }
+  });
+  elements.get("query").value = "learning";
+  listeners.get("search-form:submit")({ preventDefault() {} });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.match(elements.get("results").innerHTML, /Accessible result/);
+  assert.doesNotMatch(elements.get("results").innerHTML, /Unsafe result|javascript:/);
+  assert.match(elements.get("status").textContent, /Some providers could not be reached/);
 });

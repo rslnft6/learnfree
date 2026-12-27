@@ -1,9 +1,12 @@
 {
-  "name": "learn-free-open-knowledge",
-  "version": "0.1.0",
+  "name": "learn-free-global-portal",
+  "version": "1.0.0",
   "private": true,
-  "description": "A privacy-first, multilingual directory for free learning resources.",
+  "description": "Privacy-first multilingual federated search for free learning and open knowledge.",
   "scripts": {
-    "test": "node --test tests/*.test.cjs"
+    "test": "node --test tests/*.test.cjs",
+    "check": "node --check app.js && node --check community.js && node --check service-worker.js && node --check worker/index.mjs",
+    "dev:edge": "npx wrangler dev",
+    "deploy": "npx wrangler deploy"
   }
 }

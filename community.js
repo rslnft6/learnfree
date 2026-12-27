@@ -1,0 +1,225 @@
+(() => {
+  "use strict";
+  const byId = id => document.getElementById(id);
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+  const status = (id, message, error = false) => {
+    const node = byId(id);
+    if (node) {
+      node.textContent = message;
+      node.dataset.state = error ? "error" : "ok";
+    }
+  };
+  async function api(path, options = {}) {
+    const response = await fetch(`/api${path}`, {
+      ...options,
+      headers: { Accept: "application/json", ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers }
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || `Request failed (${response.status})`);
+    return payload;
+  }
+
+  const list = byId("room-list");
+  if (!list) return;
+
+  let activeRoom = null;
+  let latestMessage = 0;
+  let polling = false;
+  let moderatorToken = "";
+  const seenMessages = new Set();
+  const messages = byId("room-messages");
+
+  function drawMessage(message) {
+    if (seenMessages.has(message.id)) return;
+    seenMessages.add(message.id);
+    const card = document.createElement("article");
+    card.className = "message-card";
+    card.dataset.messageId = message.id;
+    card.innerHTML = `<small>${esc(message.author)} · ${esc(new Date(message.created_at).toLocaleString())}</small><p>${esc(message.body)}</p>${moderatorToken ? '<button class="button outline" type="button" data-delete-message>Remove message</button>' : ""}`;
+    messages.append(card);
+    latestMessage = Math.max(latestMessage, Number(message.id));
+    messages.scrollTop = messages.scrollHeight;
+  }
+
+  async function loadMessages() {
+    if (!activeRoom || polling) return;
+    polling = true;
+    try {
+      const data = await api(`/rooms/${encodeURIComponent(activeRoom.id)}/messages?after=${latestMessage}`);
+      data.messages.forEach(drawMessage);
+    } catch (error) {
+      status("message-status", error.message, true);
+    } finally {
+      polling = false;
+    }
+  }
+
+  async function openRoom(room) {
+    activeRoom = room;
+    latestMessage = 0;
+    seenMessages.clear();
+    messages.replaceChildren();
+    byId("active-room-title").textContent = room.title;
+    document.querySelectorAll(".room-choice").forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.roomId === room.id));
+    });
+    await loadMessages();
+  }
+
+  async function loadRooms() {
+    try {
+      const data = await api("/rooms");
+      list.replaceChildren();
+      if (!data.rooms.length) {
+        list.textContent = "No rooms yet. Editors can create the first room after deployment.";
+        return;
+      }
+      data.rooms.forEach(room => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "room-choice";
+        button.dataset.roomId = room.id;
+        button.setAttribute("aria-pressed", "false");
+        button.innerHTML = `<b>${esc(room.title)}</b><span>${esc(room.description)}</span><small>${Number(room.message_count) || 0} messages</small>`;
+        button.addEventListener("click", () => openRoom(room));
+        list.append(button);
+      });
+      if (!activeRoom) await openRoom(data.rooms[0]);
+    } catch (error) {
+      list.textContent = `Shared rooms are unavailable: ${error.message}. Deploy the Cloudflare Worker and apply its D1 migration if this service is not configured.`;
+    }
+  }
+
+  byId("message-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!activeRoom) {
+      status("message-status", "Choose a discussion room first.", true);
+      return;
+    }
+    const form = new FormData(event.currentTarget);
+    const button = event.currentTarget.querySelector("button[type=submit]");
+    button.disabled = true;
+    try {
+      const data = await api(`/rooms/${encodeURIComponent(activeRoom.id)}/messages`, {
+        method: "POST",
+        body: JSON.stringify({ author: form.get("author"), body: form.get("body") })
+      });
+      drawMessage(data.message);
+      event.currentTarget.elements.body.value = "";
+      status("message-status", "Message posted to this public room.");
+    } catch (error) {
+      status("message-status", error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  byId("research-submit-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const submission = Object.fromEntries(form.entries());
+    try {
+      const source = new URL(submission.source_url);
+      if (!["http:", "https:"].includes(source.protocol)) throw new Error("Use a public HTTP or HTTPS source URL.");
+      submission.source_url = source.href;
+    } catch (error) {
+      status("submission-status", error.message || "Enter a valid source URL.", true);
+      return;
+    }
+    const button = event.currentTarget.querySelector("button[type=submit]");
+    button.disabled = true;
+    try {
+      const result = await api("/submissions", { method: "POST", body: JSON.stringify(submission) });
+      status("submission-status", `Submitted for human review (${result.submission.id}). The assistant checks metadata only.`);
+      event.currentTarget.reset();
+    } catch (error) {
+      status("submission-status", error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  function reviewCard(item) {
+    const report = item.agent_report || {};
+    const checks = (report.checks || []).map(check => `<li>${esc(check.label)}: ${check.passed ? "passed" : "needs attention"}</li>`).join("");
+    return `<article class="review-card" data-submission-id="${esc(item.id)}"><h3>${esc(item.title)}</h3><p>${esc(item.authors)}${item.doi ? ` · DOI ${esc(item.doi)}` : ""}</p><p>${esc(item.abstract)}</p><a href="${esc(item.source_url)}" target="_blank" rel="noopener noreferrer">Open original source ↗</a><p><b>Metadata assistant (${Number(report.completeness ?? 0)}% complete)</b></p><ul>${checks}</ul><p>Automated metadata checks are not a scientific peer review.</p><div class="review-actions"><button class="button primary" type="button" data-decision="approved">Approve for public listing</button><button class="button outline" type="button" data-decision="rejected">Reject</button></div></article>`;
+  }
+
+  async function loadQueue() {
+    try {
+      const data = await api("/admin/submissions", { headers: { Authorization: `Bearer ${moderatorToken}` } });
+      byId("review-queue").innerHTML = data.submissions.map(reviewCard).join("") || "<p>No submissions are waiting for review.</p>";
+      status("review-status", `${data.submissions.length} submissions awaiting human review.`);
+    } catch (error) {
+      status("review-status", error.message, true);
+    }
+  }
+
+  byId("review-auth-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    moderatorToken = new FormData(event.currentTarget).get("token").trim();
+    await loadQueue();
+  });
+
+  byId("room-create-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!moderatorToken) {
+      status("room-create-status", "Load editor tools with the moderator token first.", true);
+      return;
+    }
+    const form = Object.fromEntries(new FormData(event.currentTarget).entries());
+    try {
+      await api("/admin/rooms", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${moderatorToken}` },
+        body: JSON.stringify(form)
+      });
+      event.currentTarget.reset();
+      status("room-create-status", "Discussion room created.");
+      await loadRooms();
+    } catch (error) {
+      status("room-create-status", error.message, true);
+    }
+  });
+
+  messages.addEventListener("click", async event => {
+    const button = event.target.closest("[data-delete-message]");
+    const card = button?.closest("[data-message-id]");
+    if (!button || !card || !activeRoom) return;
+    button.disabled = true;
+    try {
+      await api(`/admin/rooms/${encodeURIComponent(activeRoom.id)}/messages/${encodeURIComponent(card.dataset.messageId)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${moderatorToken}` }
+      });
+      card.remove();
+      seenMessages.delete(Number(card.dataset.messageId));
+    } catch (error) {
+      status("message-status", error.message, true);
+      button.disabled = false;
+    }
+  });
+
+  byId("review-queue").addEventListener("click", async event => {
+    const button = event.target.closest("[data-decision]");
+    const card = button?.closest("[data-submission-id]");
+    if (!button || !card) return;
+    button.disabled = true;
+    try {
+      await api(`/admin/submissions/${encodeURIComponent(card.dataset.submissionId)}/review`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${moderatorToken}` },
+        body: JSON.stringify({ decision: button.dataset.decision })
+      });
+      await loadQueue();
+    } catch (error) {
+      status("review-status", error.message, true);
+      button.disabled = false;
+    }
+  });
+
+  loadRooms();
+  window.setInterval(loadMessages, 8000);
+})();

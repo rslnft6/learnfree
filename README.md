@@ -1,36 +1,54 @@
-# LEARN FREE
+# LEARN FREE — Open Knowledge for Everyone
 
-LEARN FREE is an independent, multilingual starting point for finding free learning materials, open research and cultural knowledge. It links learners to original publishers instead of copying third-party content.
+LEARN FREE is a free, Arabic/English discovery portal connecting learners to original research, books, data, cultural collections, and open learning resources. It links to provider records; it does not copy or redistribute protected full text.
 
-## Run locally
+## Run and test the static app
 
-No package installation or build step is required. With Node.js installed, run the checks:
+Requires Node.js 20+ for checks. No application package dependencies are required.
 
-```sh
+```bash
+npm run check
 npm test
-node --check service-worker.js
-```
-
-To try the installable/offline app, serve this directory over HTTP (service workers do not run from `file://`):
-
-```sh
 python3 -m http.server 8000
 ```
 
-Then open `http://localhost:8000/LEARN_FREE_Global.html`.
+Open `http://localhost:8000/`. Direct API searches need an internet connection. In this static preview, saved items and suggestions stay in the current browser; shared rooms and the review service need the Cloudflare deployment below.
 
-## Included in this MVP
+## Deploy shared rooms and the review service on Cloudflare
 
-- English and Arabic interfaces, learning paths, and a curated catalog of 14 linked resources.
-- Scholarly metadata search across OpenAlex, Crossref and Europe PMC, with subject, publication-year and verified-open-access filters.
-- A structured contribution draft for research, books, datasets, learning resources, and scholar or historian records. Drafts remain in the submitting browser and can be exported as JSON; the MVP does not send, review, or publish them.
-- Local catalog search and filters for subject, level, language, and saved items.
-- Favorites stored only in the current browser using `localStorage`.
-- A web app manifest and service worker that cache the app shell for offline access. External search APIs and provider sites still require an internet connection.
-- Automated checks using Node's built-in test runner; no third-party packages are needed.
+The Worker serves the site and same-origin API. D1 stores public discussion messages and research proposals. A moderator token is stored as a Worker secret, never in the browser bundle.
 
-## Scope and trust
+1. Install/use a recent Wrangler CLI and authenticate: `npx wrangler login`.
+2. Create the database: `npx wrangler d1 create learnfree-db`.
+3. Copy the database ID returned by Wrangler into `database_id` in `wrangler.toml`.
+4. Apply the schema and starter rooms: `npx wrangler d1 migrations apply learnfree-db --remote`.
+5. Add a private moderator credential: `openssl rand -hex 32 | npx wrangler secret put ADMIN_TOKEN`.
+6. Publish the site and API: `npm run deploy`.
 
-This repository currently contains a static, client-side MVP. It does not provide accounts, hosted course content, certificates, accreditation, a learning management system, or a backend contribution review workflow. Contribution drafts and saved favorites are private to one browser and are not synced. The contribution form stores metadata and links only, not uploaded full text; verify rights and licenses at the source. Providers control their own content, access, licenses, and availability; check those terms before reusing materials. External scholarly search results are metadata, not a guarantee of free full text.
+For local Worker development, apply the migration with `npx wrangler d1 migrations apply learnfree-db --local`, then run `npm run dev:edge`. A static-only server is still useful for UI work but cannot persist data across users.
 
-To expand the catalog, update `learningCatalog` in `LEARN_FREE_Global.html` with a stable resource ID, bilingual title and description, subject, level, language, resource type, and the original provider URL. Verify the provider's access and license terms before listing an item as open or free.
+Rooms are public and use anonymous display names; do not post private or sensitive information. The moderator can create rooms, remove inappropriate messages, and review research proposals. The metadata assistant checks field completeness and duplicate DOI submissions only. It does not evaluate methods, detect fabricated science, or replace peer review. A human must approve a proposal before it appears in the community search index.
+
+## Connected discovery sources
+
+Federated search runs independent public APIs in parallel and shows partial results if a provider is unavailable:
+
+- Research metadata: OpenAlex, Crossref, Europe PMC, PubMed, OpenAIRE, and community records approved by a moderator.
+- Books: Open Library.
+- Data and research outputs: DataCite and Zenodo.
+- People and linked knowledge: Wikidata.
+
+The curated directory also links to more repositories and learning collections. Provider APIs have different coverage, terms, rate limits, and uptime; there is no single complete index of all human knowledge. Search results are metadata, not proof of quality, peer review, open licensing, or free full text. Verify the record and rights at the original source.
+
+## Privacy, safety, and limits
+
+- There are no accounts, advertising trackers, or paid AI/model calls.
+- Room messages are public; moderator actions require the server-side `ADMIN_TOKEN`.
+- Suggestions are stored as pending metadata until an editor decides to approve or reject them.
+- This initial deployment has no identity verification, end-to-end private rooms, or guaranteed abuse prevention. Keep moderator access limited and review public content.
+- Third-party search services may be unavailable, change their APIs, or enforce usage policies. LEARN FREE does not proxy or scrape protected full text.
+- No certificate, accreditation, or guarantee of scholarly validity is implied.
+
+## Independence
+
+LEARN FREE is an independent initiative, not affiliated with or endorsed by the United Nations, any government, university, or publisher.
