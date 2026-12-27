@@ -276,8 +276,9 @@ test("the new app starts when browser storage is unavailable", () => {
     URL,
     location: { protocol: "file:" }
   }));
-  assert.equal(document.documentElement.lang, "en");
-  assert.match(elements.get("status").textContent, /Browser storage is unavailable/);
+  assert.equal(document.documentElement.lang, "ar");
+  assert.match(elements.get("status").textContent, /تعذر الوصول إلى التخزين المحلي/);
+  assert.match(elements.get("resource-grid").innerHTML, /Bibliotheca Alexandrina|Harvard Online/);
 });
 
 test("the new app searches providers and omits unsafe result links", async () => {
@@ -348,5 +349,16 @@ test("the new app searches providers and omits unsafe result links", async () =>
   assert.match(elements.get("results").innerHTML, /HAL open research/);
   assert.match(elements.get("results").innerHTML, /Google Scholar|Semantic Scholar/);
   assert.doesNotMatch(elements.get("results").innerHTML, /Unsafe result|javascript:/);
-  assert.match(elements.get("status").textContent, /Some providers could not be reached/);
+  assert.match(elements.get("status").textContent, /تعذر الاتصال ببعض المصادر/);
+
+  elements.get("type").value = "courses";
+  listeners.get("search-form:submit")({ preventDefault() {} });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.match(elements.get("results").innerHTML, /MIT OpenCourseWare|Coursera|Open Yale Courses/);
+  assert.match(elements.get("status").textContent, /المقررات متاحة حاليًا/);
+
+  listeners.get("lang:click")();
+  assert.equal(document.documentElement.lang, "en");
+  assert.equal(elements.get("type").value, "courses");
+  assert.match(elements.get("results").innerHTML, /No unified course catalog is connected/);
 });

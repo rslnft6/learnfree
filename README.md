@@ -1,6 +1,6 @@
 # LEARN FREE — Open Knowledge for Everyone
 
-LEARN FREE is a free, Arabic/English discovery portal connecting learners to original research, books, data, cultural collections, and open learning resources. It links to provider records; it does not copy or redistribute protected full text.
+LEARN FREE is an Arabic-first, free discovery portal connecting learners to original research, books, courses, data, scholars, historians, and cultural collections. The interface includes Arabic and English; other languages can use the browser's built-in page translation. Provider metadata stays in the source language. The portal links to original records and does not copy or redistribute protected full text.
 
 ## Run and test the static app
 
@@ -38,7 +38,9 @@ Federated search runs independent public APIs in parallel and shows partial resu
 - Data and research outputs: DataCite and Zenodo.
 - People and linked knowledge: Wikidata.
 
-Google Scholar, Semantic Scholar, CORE, and BASE are also available as query-specific direct-search links. Their results open at the provider and are not represented as merged results because a stable, unrestricted public API is not available here. The curated directory links to further repositories and learning collections. Provider APIs have different coverage, terms, rate limits, and uptime; there is no single complete index of all human knowledge, and not every platform permits automated federated search. Search results are metadata, not proof of quality, peer review, open licensing, or free full text. Verify the record and rights at the original source.
+Course discovery links include MIT OpenCourseWare, Harvard Online, Open Yale Courses, Stanford Online, Oxford Podcasts, Coursera, edX, Class Central, OpenStax, OER Commons, and Khan Academy. The curated directory also includes the Bibliotheca Alexandrina, WorldCat, and additional university, library, and heritage collections.
+
+Google Scholar, Semantic Scholar, CORE, and BASE are available as query-specific direct-search links. Course catalogs and some other providers also open at their own search pages; these results are not presented as merged results unless a supported API supplies records. API access, terms, rate limits, and uptime vary. There is no single complete index of all human knowledge, and some platforms prohibit or restrict automated federated search. Search results are metadata, not proof of quality, peer review, open licensing, or free full text. Verify the record and rights at the original source.
 
 ## Privacy, safety, and limits
 

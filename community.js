@@ -1,6 +1,7 @@
 (() => {
   "use strict";
   const byId = id => document.getElementById(id);
+  const say = (arabic, english) => document.documentElement.lang === "ar" ? arabic : english;
   const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[char]);
@@ -37,7 +38,7 @@
     const card = document.createElement("article");
     card.className = "message-card";
     card.dataset.messageId = message.id;
-    card.innerHTML = `<small>${esc(message.author)} · ${esc(new Date(message.created_at).toLocaleString())}</small><p>${esc(message.body)}</p>${moderatorToken ? '<button class="button outline" type="button" data-delete-message>Remove message</button>' : ""}`;
+    card.innerHTML = `<small>${esc(message.author)} · ${esc(new Date(message.created_at).toLocaleString())}</small><p>${esc(message.body)}</p>${moderatorToken ? `<button class="button outline" type="button" data-delete-message>${say("حذف الرسالة","Remove message")}</button>` : ""}`;
     messages.append(card);
     latestMessage = Math.max(latestMessage, Number(message.id));
     messages.scrollTop = messages.scrollHeight;
@@ -73,7 +74,7 @@
       const data = await api("/rooms");
       list.replaceChildren();
       if (!data.rooms.length) {
-        list.textContent = "No rooms yet. Editors can create the first room after deployment.";
+        list.textContent = say("لا توجد غرف بعد. يمكن للمحررين إنشاء أول غرفة بعد نشر الخدمة.","No rooms yet. Editors can create the first room after deployment.");
         return;
       }
       data.rooms.forEach(room => {
@@ -82,20 +83,20 @@
         button.className = "room-choice";
         button.dataset.roomId = room.id;
         button.setAttribute("aria-pressed", "false");
-        button.innerHTML = `<b>${esc(room.title)}</b><span>${esc(room.description)}</span><small>${Number(room.message_count) || 0} messages</small>`;
+        button.innerHTML = `<b>${esc(room.title)}</b><span>${esc(room.description)}</span><small>${Number(room.message_count) || 0} ${say("رسالة","messages")}</small>`;
         button.addEventListener("click", () => openRoom(room));
         list.append(button);
       });
       if (!activeRoom) await openRoom(data.rooms[0]);
     } catch (error) {
-      list.textContent = `Shared rooms are unavailable: ${error.message}. Deploy the Cloudflare Worker and apply its D1 migration if this service is not configured.`;
+      list.textContent = say(`غرف النقاش غير متاحة: ${error.message}. انشر Cloudflare Worker وطبّق ترحيل D1 إذا لم تكن الخدمة معدّة.`,`Shared rooms are unavailable: ${error.message}. Deploy the Cloudflare Worker and apply its D1 migration if this service is not configured.`);
     }
   }
 
   byId("message-form").addEventListener("submit", async event => {
     event.preventDefault();
     if (!activeRoom) {
-      status("message-status", "Choose a discussion room first.", true);
+      status("message-status", say("اختر غرفة نقاش أولًا.","Choose a discussion room first."), true);
       return;
     }
     const form = new FormData(event.currentTarget);
@@ -108,7 +109,7 @@
       });
       drawMessage(data.message);
       event.currentTarget.elements.body.value = "";
-      status("message-status", "Message posted to this public room.");
+      status("message-status", say("نُشرت الرسالة في الغرفة العامة.","Message posted to this public room."));
     } catch (error) {
       status("message-status", error.message, true);
     } finally {
@@ -122,17 +123,17 @@
     const submission = Object.fromEntries(form.entries());
     try {
       const source = new URL(submission.source_url);
-      if (!["http:", "https:"].includes(source.protocol)) throw new Error("Use a public HTTP or HTTPS source URL.");
+      if (!["http:", "https:"].includes(source.protocol)) throw new Error(say("استخدم رابط مصدر عام يبدأ بـ HTTP أو HTTPS.","Use a public HTTP or HTTPS source URL."));
       submission.source_url = source.href;
     } catch (error) {
-      status("submission-status", error.message || "Enter a valid source URL.", true);
+      status("submission-status", error.message || say("أدخل رابط مصدر صحيحًا.","Enter a valid source URL."), true);
       return;
     }
     const button = event.currentTarget.querySelector("button[type=submit]");
     button.disabled = true;
     try {
       const result = await api("/submissions", { method: "POST", body: JSON.stringify(submission) });
-      status("submission-status", `Submitted for human review (${result.submission.id}). The assistant checks metadata only.`);
+      status("submission-status", say(`أُرسل للمراجعة البشرية (${result.submission.id}). يتحقق المساعد من البيانات الوصفية فقط.`,`Submitted for human review (${result.submission.id}). The assistant checks metadata only.`));
       event.currentTarget.reset();
     } catch (error) {
       status("submission-status", error.message, true);
@@ -143,15 +144,16 @@
 
   function reviewCard(item) {
     const report = item.agent_report || {};
-    const checks = (report.checks || []).map(check => `<li>${esc(check.label)}: ${check.passed ? "passed" : "needs attention"}</li>`).join("");
-    return `<article class="review-card" data-submission-id="${esc(item.id)}"><h3>${esc(item.title)}</h3><p>${esc(item.authors)}${item.doi ? ` · DOI ${esc(item.doi)}` : ""}</p><p>${esc(item.abstract)}</p><a href="${esc(item.source_url)}" target="_blank" rel="noopener noreferrer">Open original source ↗</a><p><b>Metadata assistant (${Number(report.completeness ?? 0)}% complete)</b></p><ul>${checks}</ul><p>Automated metadata checks are not a scientific peer review.</p><div class="review-actions"><button class="button primary" type="button" data-decision="approved">Approve for public listing</button><button class="button outline" type="button" data-decision="rejected">Reject</button></div></article>`;
+    const translatedChecks = { "Title provided": "العنوان متوفر", "Author details provided": "بيانات المؤلفين متوفرة", "DOI provided": "معرّف DOI متوفر", "Description provided": "الوصف متوفر", "Secure source URL": "رابط المصدر آمن" };
+    const checks = (report.checks || []).map(check => `<li>${esc(say(translatedChecks[check.label] || check.label, check.label))}: ${check.passed ? say("مكتمل","passed") : say("يحتاج مراجعة","needs attention")}</li>`).join("");
+    return `<article class="review-card" data-submission-id="${esc(item.id)}"><h3>${esc(item.title)}</h3><p>${esc(item.authors)}${item.doi ? ` · DOI ${esc(item.doi)}` : ""}</p><p>${esc(item.abstract)}</p><a href="${esc(item.source_url)}" target="_blank" rel="noopener noreferrer">${say("فتح المصدر الأصلي ↗","Open original source ↗")}</a><p><b>${say("مساعد البيانات الوصفية","Metadata assistant")} (${Number(report.completeness ?? 0)}% ${say("اكتمال","complete")})</b></p><ul>${checks}</ul><p>${say("الفحوص الآلية ليست مراجعة علمية محكّمة.","Automated metadata checks are not a scientific peer review.")}</p><div class="review-actions"><button class="button primary" type="button" data-decision="approved">${say("اعتماد للإدراج العام","Approve for public listing")}</button><button class="button outline" type="button" data-decision="rejected">${say("رفض","Reject")}</button></div></article>`;
   }
 
   async function loadQueue() {
     try {
       const data = await api("/admin/submissions", { headers: { Authorization: `Bearer ${moderatorToken}` } });
-      byId("review-queue").innerHTML = data.submissions.map(reviewCard).join("") || "<p>No submissions are waiting for review.</p>";
-      status("review-status", `${data.submissions.length} submissions awaiting human review.`);
+      byId("review-queue").innerHTML = data.submissions.map(reviewCard).join("") || `<p>${say("لا توجد أبحاث تنتظر المراجعة.","No submissions are waiting for review.")}</p>`;
+      status("review-status", say(`${data.submissions.length} أبحاث بانتظار المراجعة البشرية.`,`${data.submissions.length} submissions awaiting human review.`));
     } catch (error) {
       status("review-status", error.message, true);
     }
@@ -166,7 +168,7 @@
   byId("room-create-form").addEventListener("submit", async event => {
     event.preventDefault();
     if (!moderatorToken) {
-      status("room-create-status", "Load editor tools with the moderator token first.", true);
+      status("room-create-status", say("افتح أدوات التحرير باستخدام رمز المشرف أولًا.","Load editor tools with the moderator token first."), true);
       return;
     }
     const form = Object.fromEntries(new FormData(event.currentTarget).entries());
@@ -177,7 +179,7 @@
         body: JSON.stringify(form)
       });
       event.currentTarget.reset();
-      status("room-create-status", "Discussion room created.");
+      status("room-create-status", say("أُنشئت غرفة النقاش.","Discussion room created."));
       await loadRooms();
     } catch (error) {
       status("room-create-status", error.message, true);
