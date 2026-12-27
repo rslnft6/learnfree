@@ -33,12 +33,12 @@ Rooms are public and use anonymous display names; do not post private or sensiti
 
 Federated search runs independent public APIs in parallel and shows partial results if a provider is unavailable:
 
-- Research metadata: OpenAlex, Crossref, Europe PMC, PubMed, OpenAIRE, and community records approved by a moderator.
-- Books: Open Library.
+- Research metadata and preprints: OpenAlex, Crossref, Europe PMC, PubMed, OpenAIRE, HAL, arXiv, and community records approved by a moderator.
+- Books and digital collections: Open Library and Internet Archive.
 - Data and research outputs: DataCite and Zenodo.
 - People and linked knowledge: Wikidata.
 
-The curated directory also links to more repositories and learning collections. Provider APIs have different coverage, terms, rate limits, and uptime; there is no single complete index of all human knowledge. Search results are metadata, not proof of quality, peer review, open licensing, or free full text. Verify the record and rights at the original source.
+Google Scholar, Semantic Scholar, CORE, and BASE are also available as query-specific direct-search links. Their results open at the provider and are not represented as merged results because a stable, unrestricted public API is not available here. The curated directory links to further repositories and learning collections. Provider APIs have different coverage, terms, rate limits, and uptime; there is no single complete index of all human knowledge, and not every platform permits automated federated search. Search results are metadata, not proof of quality, peer review, open licensing, or free full text. Verify the record and rights at the original source.
 
 ## Privacy, safety, and limits
 

@@ -68,6 +68,42 @@ test("health reports the configured D1 binding", async () => {
   assert.deepEqual(await response.json(), { ok: true, service: "learnfree-api", database: "connected" });
 });
 
+test("arXiv search uses the fixed provider endpoint without requiring D1", async () => {
+  const originalFetch = global.fetch;
+  const xml = `<?xml version="1.0"?>
+    <feed xmlns="http://www.w3.org/2005/Atom">
+      <entry>
+        <id>http://arxiv.org/abs/1234.56789v1</id>
+        <title>A &amp; B study</title>
+        <published>2025-01-02T00:00:00Z</published>
+        <author><name>Researcher &amp; Co</name></author>
+        <summary>Methods &lt; results.</summary>
+      </entry>
+      <entry><id>https://untrusted.example/paper</id><title>Ignored item</title></entry>
+    </feed>`;
+  global.fetch = async (input, options) => {
+    assert.equal(new URL(input).origin, "https://export.arxiv.org");
+    assert.equal(options.headers.Accept, "application/atom+xml");
+    return new Response(xml, { headers: { "content-type": "application/atom+xml" } });
+  };
+  try {
+    const response = await worker.fetch(makeRequest("/api/search/arxiv?q=climate%20change"), {});
+    const payload = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(payload.results.length, 1);
+    assert.equal(payload.results[0].title, "A & B study");
+    assert.equal(payload.results[0].authors, "Researcher & Co");
+    assert.equal(payload.results[0].abstract, "Methods < results.");
+    assert.equal(payload.results[0].url, "https://arxiv.org/abs/1234.56789v1");
+    assert.equal(payload.results[0].is_oa, true);
+
+    const tooLong = await worker.fetch(makeRequest(`/api/search/arxiv?q=${"x".repeat(161)}`), {});
+    assert.equal(tooLong.status, 400);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 test("research proposals enter a pending human-review queue", async () => {
   const DB = database();
   const response = await worker.fetch(makeRequest("/api/submissions", "POST", {
@@ -120,6 +156,8 @@ test("moderator routes reject missing credentials and static assets are allowlis
 
   const assets = { fetch: async request => new Response(new URL(request.url).pathname) };
   const app = await worker.fetch(makeRequest("/index.html"), { ASSETS: assets });
+  assert.match(app.headers.get("content-security-policy"), /https:\/\/api\.archives-ouvertes\.fr/);
+  assert.match(app.headers.get("content-security-policy"), /https:\/\/archive\.org/);
   assert.equal(await app.text(), "/index.html");
   const privateFile = await worker.fetch(makeRequest("/README.md"), { ASSETS: assets });
   assert.equal(privateFile.status, 404);

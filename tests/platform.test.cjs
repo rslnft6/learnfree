@@ -299,6 +299,21 @@ test("the new app searches providers and omits unsafe result links", async () =>
   };
   const fetch = url => {
     const requestUrl = String(url);
+    if (requestUrl.includes("/api/search/arxiv")) {
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ results: [
+        { id: "https://arxiv.org/abs/1234.56789", title: "arXiv learning paper", authors: "A. Author", year: "2025", url: "https://arxiv.org/abs/1234.56789", is_oa: true }
+      ] }) });
+    }
+    if (requestUrl.includes("archive.org/advancedsearch.php")) {
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { docs: [
+        { identifier: "learning-book", title: "Internet Archive learning book", creator: "A. Author", date: "2024", mediatype: "texts" }
+      ] } }) });
+    }
+    if (requestUrl.includes("api.archives-ouvertes.fr")) {
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { docs: [
+        { uri_s: "https://hal.science/hal-123", title_s: ["HAL open research"], authFullName_s: ["A. Author"], producedDateY_i: 2025 }
+      ] } }) });
+    }
     if (requestUrl.includes("/api/library")) {
       return Promise.resolve({ ok: false, status: 503, json: () => Promise.resolve({ error: "Database unavailable" }) });
     }
@@ -328,6 +343,10 @@ test("the new app searches providers and omits unsafe result links", async () =>
   listeners.get("search-form:submit")({ preventDefault() {} });
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.match(elements.get("results").innerHTML, /Accessible result/);
+  assert.match(elements.get("results").innerHTML, /arXiv learning paper/);
+  assert.match(elements.get("results").innerHTML, /Internet Archive learning book/);
+  assert.match(elements.get("results").innerHTML, /HAL open research/);
+  assert.match(elements.get("results").innerHTML, /Google Scholar|Semantic Scholar/);
   assert.doesNotMatch(elements.get("results").innerHTML, /Unsafe result|javascript:/);
   assert.match(elements.get("status").textContent, /Some providers could not be reached/);
 });

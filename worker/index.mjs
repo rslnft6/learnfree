@@ -15,7 +15,7 @@ const CONTENT_SECURITY_POLICY = [
   "style-src 'self'",
   "script-src 'self'",
   "worker-src 'self'",
-  "connect-src 'self' https://api.openalex.org https://api.crossref.org https://www.ebi.ac.uk https://eutils.ncbi.nlm.nih.gov https://api.openaire.eu https://openlibrary.org https://api.datacite.org https://zenodo.org https://www.wikidata.org",
+  "connect-src 'self' https://api.openalex.org https://api.crossref.org https://www.ebi.ac.uk https://eutils.ncbi.nlm.nih.gov https://api.openaire.eu https://api.archives-ouvertes.fr https://openlibrary.org https://archive.org https://api.datacite.org https://zenodo.org https://www.wikidata.org",
   "upgrade-insecure-requests"
 ].join("; ");
 const MAX_BODY_BYTES = 12_000;
@@ -76,12 +76,77 @@ function safeEqual(a, b) {
   return mismatch === 0;
 }
 
+function decodeXml(value) {
+  const named = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+  return value.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (entity, reference) => {
+    if (reference[0] !== "#") return named[reference.toLowerCase()] ?? entity;
+    const codePoint = reference[1].toLowerCase() === "x"
+      ? Number.parseInt(reference.slice(2), 16)
+      : Number.parseInt(reference.slice(1), 10);
+    return Number.isInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff
+      ? String.fromCodePoint(codePoint)
+      : entity;
+  });
+}
+
+function xmlText(xml, tag) {
+  const match = xml.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}\\s*>`, "i"));
+  return match ? decodeXml(match[1].replace(/<[^>]*>/g, "").trim()) : "";
+}
+
+function parseArxivFeed(xml) {
+  if (!/<feed\b/.test(xml) || !/<\/feed\s*>/.test(xml)) throw new Error("Invalid arXiv response.");
+  const results = [...xml.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry\s*>/gi)].map(([, entry]) => {
+    const id = xmlText(entry, "id").replace(/^http:/i, "https:");
+    if (!/^https:\/\/arxiv\.org\/abs\/[^?#]+$/i.test(id)) return null;
+    const url = new URL(id).href;
+    const authors = [...entry.matchAll(/<author\b[^>]*>([\s\S]*?)<\/author\s*>/gi)]
+      .map(([, author]) => xmlText(author, "name"))
+      .filter(Boolean)
+      .slice(0, 8)
+      .join(", ");
+    return {
+      id,
+      title: xmlText(entry, "title"),
+      authors,
+      year: xmlText(entry, "published").slice(0, 4),
+      abstract: xmlText(entry, "summary"),
+      url,
+      is_oa: true
+    };
+  }).filter(item => item?.title);
+  return { results };
+}
+
+async function searchArxiv(query) {
+  const endpoint = new URL("https://export.arxiv.org/api/query");
+  endpoint.searchParams.set("search_query", `all:${query}`);
+  endpoint.searchParams.set("start", "0");
+  endpoint.searchParams.set("max_results", "15");
+  const response = await fetch(endpoint, { headers: { Accept: "application/atom+xml" } });
+  if (!response.ok) return error("arXiv search is temporarily unavailable.", 502);
+  const xml = await response.text();
+  if (new TextEncoder().encode(xml).byteLength > 1_000_000) return error("arXiv response is too large.", 502);
+  try {
+    return json(parseArxivFeed(xml));
+  } catch (cause) {
+    console.error("Could not parse arXiv search response.", cause);
+    return error("arXiv returned an invalid response.", 502);
+  }
+}
+
 function isModerator(request, env) {
   const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
   return safeEqual(token, env.ADMIN_TOKEN);
 }
 
 async function handleApi(request, env, url) {
+  if (url.pathname === "/api/search/arxiv") {
+    if (request.method !== "GET") return error("Method not allowed.", 405);
+    const query = trim(url.searchParams.get("q"));
+    if (!query || query.length > 160) return error("Search query must be between 1 and 160 characters.");
+    return searchArxiv(query);
+  }
   if (!env.DB) return error("Database is not configured. Apply the D1 migration and bind DATABASE.", 503);
   const origin = request.headers.get("origin");
   if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && origin && origin !== url.origin) {
