@@ -14,27 +14,27 @@ npm run build:assistant
 python3 -m http.server 8000
 ```
 
-Open `http://localhost:8000/`. Direct API searches need an internet connection. The on-device assistant is at `http://localhost:8000/dist/assistant.html`; WebGPU generally requires HTTPS or localhost. In this static preview, saved items and suggestions stay in the current browser; shared rooms and the review service need the Cloudflare deployment below.
+Open `http://localhost:8000/`. Direct API searches need an internet connection. The on-device assistant is at `http://localhost:8000/dist/assistant.html`; WebGPU generally requires HTTPS or localhost. Saved items stay in the current browser. Shared rooms and resource/research submissions require the Cloudflare deployment below; a static-only preview cannot receive submissions.
 
 ## Optional on-device AI assistant
 
 The separate assistant page uses WebLLM and the `Qwen3.5-0.8B-q4f16_1-MLC` model. It only initializes after the visitor explicitly selects **Load model**. The first run downloads model files and WebGPU runtime assets from their public hosts; the model needs about 1.6 GB of GPU memory, and actual storage/download size and performance vary by browser and device. Prompts are processed in the browser and are not sent to LEARN FREE or an AI service. After a successful first download, the browser-managed cache may allow later offline use, but browsers can clear or evict cached data; no offline availability is guaranteed.
 
-The assistant has no access to live search, private user data, or the portal's catalogs. It answers only from its model and the prompt the visitor enters, so verify important claims against the linked sources. The model's source family is published under Apache-2.0; see the [Qwen3.5 model card](https://huggingface.co/Qwen/Qwen3.5-0.8B). Model weights are downloaded and cached by the browser rather than stored in this Git repository.
+The assistant has no access to live search, private user data, or the portal's catalogs. It answers only from its model and the prompt the visitor enters, so verify important claims against the linked sources. For health questions it is limited to general education and must not diagnose or prescribe; it is not a substitute for a clinician or emergency services. The model's source family is published under Apache-2.0; see the [Qwen3.5 model card](https://huggingface.co/Qwen/Qwen3.5-0.8B). Model weights are downloaded and cached by the browser rather than stored in this Git repository.
 
 ## Deploy shared rooms and the review service on Cloudflare
 
-The Worker serves the site and same-origin API. D1 stores public discussion messages and research proposals. A moderator token is stored as a Worker secret, never in the browser bundle.
+The Worker serves the site and same-origin API. D1 stores public discussion messages, research proposals, and resource-source proposals. A moderator token is stored as a Worker secret, never in the browser bundle.
 
 1. Install/use a recent Wrangler CLI and authenticate: `npx wrangler login`.
 2. The existing D1 database is configured as `learnfree` in `wrangler.toml`. If setting up a separate database, create it with `npx wrangler d1 create learnfree` and update its ID in the config.
 3. Apply the schema and starter rooms: `npx wrangler d1 migrations apply learnfree --remote`.
-5. Add a private moderator credential: `openssl rand -hex 32 | npx wrangler secret put ADMIN_TOKEN`.
-6. Publish the site and API: `npm run deploy`.
+4. Add a private moderator credential: `openssl rand -hex 32 | npx wrangler secret put ADMIN_TOKEN`.
+5. Publish the site and API: `npm run deploy`.
 
-For local Worker development, apply the migration with `npx wrangler d1 migrations apply learnfree-db --local`, then run `npm run dev:edge`. A static-only server is still useful for UI work but cannot persist data across users.
+For local Worker development, apply migrations with `npx wrangler d1 migrations apply learnfree --local`, then run `npm run dev:edge`. A static-only server is still useful for UI work but cannot persist data across users.
 
-Rooms are public and use anonymous display names; do not post private or sensitive information. The moderator can create rooms, remove inappropriate messages, and review research proposals. The metadata assistant checks field completeness and duplicate DOI submissions only. It does not evaluate methods, detect fabricated science, or replace peer review. A human must approve a proposal before it appears in the community search index.
+Rooms are public and use anonymous display names; do not post private or sensitive information. The moderator can create rooms, remove inappropriate messages, and review research and resource proposals. Source suggestions receive basic metadata checks only; automation does not verify provider identity, licensing, or educational quality. A human must review those points and approve a source before it appears in the public resource catalog. Research proposals also require human approval; metadata checks do not evaluate methods, detect fabricated science, or replace peer review.
 
 ## Connected discovery sources
 
@@ -47,7 +47,7 @@ Federated search runs independent public APIs in parallel and shows partial resu
 - Researcher profiles: OpenAlex author records and Wikidata, with source-reported topics, affiliations, work counts, and citation counts when available.
 - Universities and research organizations: OpenAlex institution records, with country, institution type, homepage, and linked work counts when available.
 
-Course discovery links include MIT OpenCourseWare, Harvard Online, Open Yale Courses, Stanford Online, Oxford Podcasts, Coursera, edX, Class Central, OpenStax, OER Commons, Khan Academy, UNESCO Open Learning, UN CC:e-Learn, GCFGlobal Excel tutorials, Excel Easy, OpenLearn, freeCodeCamp, Microsoft Learn, IBM SkillsBuild, Cisco Skills for All, Kaggle Learn, CK-12, TED-Ed, Crash Course, BBC Learning English, and AWS Skill Builder. Some providers offer optional paid certificates or have course-specific terms; check the provider before enrolling. The curated directory also links to UNESCO's UNESDOC library, the Bibliotheca Alexandrina, WorldCat, the Digital Public Library of America, the US National Archives Catalog, and other university, library, and heritage collections. These are links to each provider's own catalog, not copied or merged course content; coverage and access vary by institution.
+Course discovery links include MIT OpenCourseWare, Harvard Online, Open Yale Courses, Stanford Online, Oxford Podcasts, Coursera, edX, Class Central, OpenStax, OER Commons, Khan Academy, UNESCO Open Learning, UN CC:e-Learn, GCFGlobal Excel tutorials, Excel Easy, OpenLearn, freeCodeCamp, Microsoft Learn, IBM SkillsBuild, Cisco Skills for All, Kaggle Learn, CK-12, TED-Ed, Crash Course, BBC Learning English, and AWS Skill Builder. Business-learning links include [Saylor Business Academy](https://www.saylor.org/academies/business/), [MIT OpenCourseWare management materials](https://ocw.mit.edu/search/?q=management), and [OpenLearn business and management courses](https://www.open.edu/openlearn/money-business). These are free learning materials, not an accredited MBA or a replacement for a paid program's content or credential. Some providers offer optional paid certificates or have course-specific terms; check the provider before enrolling. The curated directory also links to UNESCO's UNESDOC library, the Bibliotheca Alexandrina, WorldCat, the Digital Public Library of America, the US National Archives Catalog, and other university, library, and heritage collections. These are links to each provider's own catalog, not copied or merged course content; coverage and access vary by institution.
 
 ### Free alternatives to paid learning platforms
 
@@ -82,7 +82,7 @@ Merged results are ordered by query-text relevance, then DOI presence, stated op
 
 - There are no accounts, advertising trackers, or paid AI/model calls.
 - Room messages are public; moderator actions require the server-side `ADMIN_TOKEN`.
-- Suggestions are stored as pending metadata until an editor decides to approve or reject them.
+- Suggestions are stored as pending metadata in D1 until an editor decides to approve or reject them; only approved sources appear in the public resource catalog.
 - This initial deployment has no identity verification, end-to-end private rooms, or guaranteed abuse prevention. Keep moderator access limited and review public content.
 - Third-party search services may be unavailable, change their APIs, or enforce usage policies. LEARN FREE does not proxy or scrape protected full text.
 - No certificate, accreditation, or guarantee of scholarly validity is implied.

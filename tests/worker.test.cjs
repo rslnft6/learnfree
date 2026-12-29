@@ -1,11 +1,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-let worker, agentReport, cleanSubmission;
+let worker, agentReport, cleanSubmission, cleanResourceSubmission, resourceAgentReport;
 test.before(async () => {
-  ({ default: worker, agentReport, cleanSubmission } = await import("../worker/index.mjs"));
+  ({ default: worker, agentReport, cleanSubmission, cleanResourceSubmission, resourceAgentReport } = await import("../worker/index.mjs"));
 });
 
-function database({ duplicate = null } = {}) {
+function database({ duplicate = null, resourceDuplicate = null, approvedResources = [] } = {}) {
   const calls = [];
   return {
     calls,
@@ -17,11 +17,13 @@ function database({ duplicate = null } = {}) {
               calls.push({ sql, values, operation: "first" });
               if (sql === "SELECT 1 AS ok") return { ok: 1 };
               if (sql.includes("FROM submissions WHERE lower(doi)")) return duplicate;
+              if (sql.includes("FROM resource_submissions WHERE lower(source_url)")) return resourceDuplicate;
               if (sql === "SELECT id FROM rooms WHERE id = ?") return values[0] === "research-methods" ? { id: values[0] } : null;
               return null;
             },
             all: async () => {
               calls.push({ sql, values, operation: "all" });
+              if (sql.includes("FROM resource_submissions WHERE status = 'approved'")) return { results: approvedResources };
               return { results: [] };
             },
             run: async () => {
@@ -59,6 +61,22 @@ test("metadata assistant reports completeness without judging research quality",
   assert.equal(report.completeness, 100);
   assert.equal(report.checks.length, 5);
   assert.throws(() => cleanSubmission({ ...submission, source_url: "javascript:alert(1)" }), /HTTP or HTTPS/);
+});
+
+test("resource submissions accept only supported kinds and public HTTPS URLs", () => {
+  const submission = cleanResourceSubmission({
+    title: "Open business course",
+    type: "course",
+    url: "https://example.org/course",
+    description: "A freely available course for learners."
+  });
+  const report = resourceAgentReport(submission);
+  assert.equal(submission.source_url, "https://example.org/course");
+  assert.equal(report.purpose, "resource_metadata_checks_only");
+  assert.equal(report.completeness, 100);
+  assert.throws(() => cleanResourceSubmission({ title: "Open business course", type: "unknown", url: "https://example.org/course" }), /supported resource type/);
+  assert.throws(() => cleanResourceSubmission({ title: "Open business course", type: "course", url: "http://example.org/course" }), /HTTPS/);
+  assert.throws(() => cleanResourceSubmission({ title: "Open business course", type: "course", url: "https://user:pass@example.org/course" }), /HTTPS/);
 });
 
 test("health reports the configured D1 binding", async () => {
@@ -149,6 +167,44 @@ test("duplicate DOI proposals and cross-origin writes are rejected", async () =>
     author: "Learner", body: "A question"
   }, { Origin: "https://attacker.example" }), { DB });
   assert.equal(crossOrigin.status, 403);
+});
+
+test("resource suggestions stay pending, duplicates are blocked, and only approved entries are public", async () => {
+  const payload = {
+    title: "Free business course",
+    type: "course",
+    url: "https://example.org/business",
+    description: "Open course materials for independent learners."
+  };
+  const DB = database();
+  const created = await worker.fetch(makeRequest("/api/resource-submissions", "POST", payload), { DB });
+  const createdPayload = await created.json();
+  assert.equal(created.status, 201);
+  assert.equal(createdPayload.submission.status, "pending");
+  assert.ok(DB.calls.some(call => call.sql.includes("INSERT INTO resource_submissions")));
+
+  const duplicate = await worker.fetch(makeRequest("/api/resource-submissions", "POST", payload), {
+    DB: database({ resourceDuplicate: { id: "existing" } })
+  });
+  assert.equal(duplicate.status, 409);
+
+  const approvedResources = [{ title: "Reviewed course", source_url: "https://example.org/reviewed", kind: "course", description: "A reviewed resource." }];
+  const publicList = await worker.fetch(makeRequest("/api/resources"), { DB: database({ approvedResources }) });
+  assert.deepEqual((await publicList.json()).resources, approvedResources);
+});
+
+test("resource review queue and decisions require moderator authorization", async () => {
+  const unauthorized = await worker.fetch(makeRequest("/api/admin/resource-submissions"), {
+    DB: database(),
+    ADMIN_TOKEN: "secret"
+  });
+  assert.equal(unauthorized.status, 401);
+
+  const response = await worker.fetch(makeRequest("/api/admin/resource-submissions/abc123/review", "POST", {
+    decision: "approved"
+  }, { Authorization: "Bearer secret" }), { DB: database(), ADMIN_TOKEN: "secret" });
+  assert.equal(response.status, 200);
+  assert.match((await response.json()).status, /approved/);
 });
 
 test("room messages are validated and saved only to existing rooms", async () => {

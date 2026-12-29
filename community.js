@@ -142,6 +142,38 @@
     }
   });
 
+  byId("suggest-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const submission = {
+      title: form.get("title"),
+      url: form.get("url"),
+      type: form.get("type"),
+      description: form.get("note")
+    };
+    try {
+      const source = new URL(submission.url);
+      if (source.protocol !== "https:" || source.username || source.password) {
+        throw new Error(say("استخدم رابط HTTPS عامًا بدون بيانات دخول.","Use a public HTTPS URL without embedded credentials."));
+      }
+      submission.url = source.href;
+    } catch (error) {
+      status("suggest-status", error.message || say("أدخل رابط مصدر صحيحًا.","Enter a valid source URL."), true);
+      return;
+    }
+    const button = event.currentTarget.querySelector("button[type=submit]");
+    button.disabled = true;
+    try {
+      const result = await api("/resource-submissions", { method: "POST", body: JSON.stringify(submission) });
+      status("suggest-status", say(`أُرسل المصدر للمراجعة البشرية (${result.submission.id}). الفحوص الآلية لا تتحقق من الترخيص أو الجودة.`,`Source submitted for human review (${result.submission.id}). Automated checks do not verify licensing or quality.`));
+      event.currentTarget.reset();
+    } catch (error) {
+      status("suggest-status", error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   function reviewCard(item) {
     const report = item.agent_report || {};
     const translatedChecks = { "Title provided": "العنوان متوفر", "Author details provided": "بيانات المؤلفين متوفرة", "DOI provided": "معرّف DOI متوفر", "Description provided": "الوصف متوفر", "Secure source URL": "رابط المصدر آمن" };
@@ -159,10 +191,35 @@
     }
   }
 
+  function resourceReviewCard(item) {
+    const report = item.agent_report || {};
+    const labels = {
+      "Resource title provided": ["العنوان موجود","Resource title provided"],
+      "HTTPS link provided": ["رابط HTTPS موجود","HTTPS link provided"],
+      "Supported resource type": ["نوع المصدر مدعوم","Supported resource type"],
+      "Description provided": ["الوصف موجود","Description provided"]
+    };
+    const checks = (report.checks || []).map(check => {
+      const label = labels[check.label] || [check.label, check.label];
+      return `<li>${esc(say(label[0], label[1]))}: ${check.passed ? say("مكتمل","passed") : say("يحتاج مراجعة","needs attention")}</li>`;
+    }).join("");
+    return `<article class="review-card" data-resource-submission-id="${esc(item.id)}"><h3>${esc(item.title)}</h3><p>${esc(item.kind)} · ${esc(item.description)}</p><a href="${esc(item.source_url)}" target="_blank" rel="noopener noreferrer">${say("فتح المصدر المرشح ↗","Open proposed source ↗")}</a><p><b>${say("فحوص آلية للبيانات فقط","Automated metadata checks only")} (${Number(report.completeness ?? 0)}%)</b></p><ul>${checks}</ul><p>${say("لم يتحقق الفحص الآلي من هوية الناشر أو الترخيص أو الجودة التعليمية. راجع هذه النقاط قبل الاعتماد.","Automation has not verified provider identity, licensing, or educational quality. Check these before approval.")}</p><div class="review-actions"><button class="button primary" type="button" data-resource-decision="approved">${say("اعتماد وإضافة للمكتبة","Approve and add to library")}</button><button class="button outline" type="button" data-resource-decision="rejected">${say("رفض","Reject")}</button></div></article>`;
+  }
+
+  async function loadResourceQueue() {
+    try {
+      const data = await api("/admin/resource-submissions", { headers: { Authorization: `Bearer ${moderatorToken}` } });
+      byId("source-review-queue").innerHTML = data.submissions.map(resourceReviewCard).join("") || `<p>${say("لا توجد مصادر تنتظر المراجعة.","No source proposals are waiting for review.")}</p>`;
+      status("source-review-status", say(`${data.submissions.length} مصادر بانتظار المراجعة البشرية.`,`${data.submissions.length} resource proposals awaiting human review.`));
+    } catch (error) {
+      status("source-review-status", error.message, true);
+    }
+  }
+
   byId("review-auth-form").addEventListener("submit", async event => {
     event.preventDefault();
     moderatorToken = new FormData(event.currentTarget).get("token").trim();
-    await loadQueue();
+    await Promise.all([loadQueue(), loadResourceQueue()]);
   });
 
   byId("room-create-form").addEventListener("submit", async event => {
@@ -218,6 +275,24 @@
       await loadQueue();
     } catch (error) {
       status("review-status", error.message, true);
+      button.disabled = false;
+    }
+  });
+
+  byId("source-review-queue").addEventListener("click", async event => {
+    const button = event.target.closest("[data-resource-decision]");
+    const card = button?.closest("[data-resource-submission-id]");
+    if (!button || !card) return;
+    button.disabled = true;
+    try {
+      await api(`/admin/resource-submissions/${encodeURIComponent(card.dataset.resourceSubmissionId)}/review`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${moderatorToken}` },
+        body: JSON.stringify({ decision: button.dataset.resourceDecision })
+      });
+      await loadResourceQueue();
+    } catch (error) {
+      status("source-review-status", error.message, true);
       button.disabled = false;
     }
   });

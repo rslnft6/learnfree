@@ -20,6 +20,7 @@ const CONTENT_SECURITY_POLICY = [
 ].join("; ");
 const MAX_BODY_BYTES = 12_000;
 const ROOM_ID = /^[a-z0-9][a-z0-9-]{1,39}$/;
+const RESOURCE_TYPES = new Set(["research", "book", "course", "dataset", "scholar", "heritage"]);
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
 const error = (message, status = 400) => json({ error: message }, status);
@@ -67,6 +68,40 @@ function cleanSubmission(data) {
   } catch { throw new Error("Enter a valid public HTTP or HTTPS source URL."); }
   if (submission.doi && submission.doi.length > 180) throw new Error("DOI is too long.");
   return submission;
+}
+
+function cleanResourceSubmission(data) {
+  const submission = {
+    title: trim(data?.title),
+    source_url: trim(data?.url),
+    kind: trim(data?.type).toLowerCase(),
+    description: trim(data?.description)
+  };
+  if (submission.title.length < 4 || submission.title.length > 180) throw new Error("Resource title must be between 4 and 180 characters.");
+  if (!RESOURCE_TYPES.has(submission.kind)) throw new Error("Choose a supported resource type.");
+  if (submission.description.length > 1000) throw new Error("Resource description is too long.");
+  try {
+    const url = new URL(submission.source_url);
+    if (url.protocol !== "https:" || url.username || url.password) throw new Error();
+    submission.source_url = url.href;
+  } catch { throw new Error("A valid public HTTPS resource URL is required."); }
+  return submission;
+}
+
+function resourceAgentReport(submission) {
+  const checks = [
+    { key: "title", label: "Resource title provided", passed: submission.title.length >= 4 },
+    { key: "url", label: "HTTPS link provided", passed: submission.source_url.startsWith("https://") },
+    { key: "type", label: "Supported resource type", passed: RESOURCE_TYPES.has(submission.kind) },
+    { key: "description", label: "Description provided", passed: submission.description.length >= 30 }
+  ];
+  return {
+    version: 1,
+    purpose: "resource_metadata_checks_only",
+    note: "Automated checks do not verify licensing, provider identity, or educational quality.",
+    completeness: Math.round(checks.filter(check => check.passed).length / checks.length * 100),
+    checks
+  };
 }
 
 function safeEqual(a, b) {
@@ -212,6 +247,31 @@ async function handleApi(request, env, url) {
     return json({ submission: { id, status: "pending", agent_report: report } }, 201);
   }
 
+  if (request.method === "POST" && url.pathname === "/api/resource-submissions") {
+    let data;
+    try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+    let submission;
+    try { submission = cleanResourceSubmission(data); } catch (cause) { return error(cause.message); }
+    const duplicate = await env.DB.prepare(
+      "SELECT id FROM resource_submissions WHERE lower(source_url) = lower(?) AND status != 'rejected'"
+    ).bind(submission.source_url).first();
+    if (duplicate) return error("This resource is already awaiting review or has been approved.", 409);
+    const id = crypto.randomUUID();
+    const report = resourceAgentReport(submission);
+    await env.DB.prepare(
+      "INSERT INTO resource_submissions (id, title, source_url, kind, description, agent_report_json) VALUES (?, ?, ?, ?, ?, ?)"
+    ).bind(id, submission.title, submission.source_url, submission.kind, submission.description, JSON.stringify(report)).run();
+    return json({ submission: { id, status: "pending", agent_report: report } }, 201);
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/resources") {
+    const query = trim(url.searchParams.get("q")).slice(0, 160);
+    const { results } = await env.DB.prepare(
+      "SELECT title, source_url, kind, description, reviewed_at FROM resource_submissions WHERE status = 'approved' AND (title LIKE ? OR description LIKE ?) ORDER BY reviewed_at DESC LIMIT 100"
+    ).bind(`%${query}%`, `%${query}%`).all();
+    return json({ resources: results || [] });
+  }
+
   if (request.method === "GET" && url.pathname === "/api/library") {
     const query = trim(url.searchParams.get("q")).slice(0, 160);
     const { results } = await env.DB.prepare(
@@ -241,6 +301,12 @@ async function handleApi(request, env, url) {
       ).all();
       return json({ submissions: (results || []).map(item => ({ ...item, agent_report: JSON.parse(item.agent_report_json) })) });
     }
+    if (request.method === "GET" && url.pathname === "/api/admin/resource-submissions") {
+      const { results } = await env.DB.prepare(
+        "SELECT id, title, source_url, kind, description, agent_report_json, submitted_at FROM resource_submissions WHERE status = 'pending' ORDER BY submitted_at ASC LIMIT 100"
+      ).all();
+      return json({ submissions: (results || []).map(item => ({ ...item, agent_report: JSON.parse(item.agent_report_json) })) });
+    }
     const deleteMessage = url.pathname.match(/^\/api\/admin\/rooms\/([a-z0-9-]+)\/messages\/(\d+)$/i);
     if (request.method === "DELETE" && deleteMessage) {
       const result = await env.DB.prepare("DELETE FROM messages WHERE room_id = ? AND id = ?")
@@ -259,6 +325,18 @@ async function handleApi(request, env, url) {
       ).bind(decision, trim(data.note).slice(0, 1000), reviewMatch[1]).run();
       if (!result.meta.changes) return error("Pending submission not found.", 404);
       return json({ id: reviewMatch[1], status: decision });
+    }
+    const resourceReviewMatch = url.pathname.match(/^\/api\/admin\/resource-submissions\/([a-f0-9-]+)\/review$/i);
+    if (request.method === "POST" && resourceReviewMatch) {
+      let data;
+      try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+      const decision = data.decision;
+      if (!["approved", "rejected"].includes(decision)) return error("Decision must be approved or rejected.");
+      const result = await env.DB.prepare(
+        "UPDATE resource_submissions SET status = ?, reviewer_note = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'"
+      ).bind(decision, trim(data.note).slice(0, 1000), resourceReviewMatch[1]).run();
+      if (!result.meta.changes) return error("Pending resource proposal not found.", 404);
+      return json({ id: resourceReviewMatch[1], status: decision });
     }
   }
   return error("API route not found.", 404);
@@ -292,4 +370,4 @@ export default {
   }
 };
 
-export { agentReport, cleanSubmission };
+export { agentReport, cleanResourceSubmission, cleanSubmission, resourceAgentReport };
