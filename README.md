@@ -2,6 +2,8 @@
 
 LEARN FREE is an Arabic-first, free discovery portal connecting learners to original research, books, courses, data, scholars, historians, and cultural collections. The interface includes Arabic and English; other languages can use the browser's built-in page translation. Provider metadata stays in the source language. The portal links to original records and does not copy or redistribute protected full text.
 
+See the [Arabic product roadmap](./ROADMAP_AR.md) for prioritized milestones, review principles, and success metrics.
+
 ## Run and test the app
 
 Requires Node.js 20.19+ (or 22.12+) and npm.
