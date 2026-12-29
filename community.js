@@ -178,7 +178,7 @@
     const report = item.agent_report || {};
     const translatedChecks = { "Title provided": "العنوان متوفر", "Author details provided": "بيانات المؤلفين متوفرة", "DOI provided": "معرّف DOI متوفر", "Description provided": "الوصف متوفر", "Secure source URL": "رابط المصدر آمن" };
     const checks = (report.checks || []).map(check => `<li>${esc(say(translatedChecks[check.label] || check.label, check.label))}: ${check.passed ? say("مكتمل","passed") : say("يحتاج مراجعة","needs attention")}</li>`).join("");
-    return `<article class="review-card" data-submission-id="${esc(item.id)}"><h3>${esc(item.title)}</h3><p>${esc(item.authors)}${item.doi ? ` · DOI ${esc(item.doi)}` : ""}</p><p>${esc(item.abstract)}</p><a href="${esc(item.source_url)}" target="_blank" rel="noopener noreferrer">${say("فتح المصدر الأصلي ↗","Open original source ↗")}</a><p><b>${say("مساعد البيانات الوصفية","Metadata assistant")} (${Number(report.completeness ?? 0)}% ${say("اكتمال","complete")})</b></p><ul>${checks}</ul><p>${say("الفحوص الآلية ليست مراجعة علمية محكّمة.","Automated metadata checks are not a scientific peer review.")}</p><div class="review-actions"><button class="button primary" type="button" data-decision="approved">${say("اعتماد للإدراج العام","Approve for public listing")}</button><button class="button outline" type="button" data-decision="rejected">${say("رفض","Reject")}</button></div></article>`;
+    return `<article class="review-card" data-submission-id="${esc(item.id)}"><h3>${esc(item.title)}</h3><p>${esc(item.authors)}${item.doi ? ` · DOI ${esc(item.doi)}` : ""}</p><p>${esc(item.abstract)}</p><a href="${esc(item.source_url)}" target="_blank" rel="noopener noreferrer">${say("فتح المصدر الأصلي ↗","Open original source ↗")}</a><p><b>${say("مساعد البيانات الوصفية","Metadata assistant")} (${Number(report.completeness ?? 0)}% ${say("اكتمال","complete")})</b></p><ul>${checks}</ul><p>${say("الفحوص الآلية ليست مراجعة علمية. تحقق أن المادة متاحة مجانًا من المصدر الأصلي وأن الرابط قانوني.","Automated checks are not a scientific review. Verify that the material is freely accessible from its original source and that linking to it is lawful.")}</p><label class="resource-review-confirm"><input type="checkbox" data-free-access-confirmation> ${say("أؤكد أنني تحققت من الإتاحة المجانية ومشروعية الرابط.","I confirm I checked free access and lawful linking.")}</label><div class="review-actions"><button class="button primary" type="button" data-decision="approved">${say("اعتماد البحث المجاني","Approve free research record")}</button><button class="button outline" type="button" data-decision="rejected">${say("رفض","Reject")}</button></div></article>`;
   }
 
   async function loadQueue() {
@@ -203,7 +203,7 @@
       const label = labels[check.label] || [check.label, check.label];
       return `<li>${esc(say(label[0], label[1]))}: ${check.passed ? say("مكتمل","passed") : say("يحتاج مراجعة","needs attention")}</li>`;
     }).join("");
-    return `<article class="review-card" data-resource-submission-id="${esc(item.id)}"><h3>${esc(item.title)}</h3><p>${esc(item.kind)} · ${esc(item.description)}</p><a href="${esc(item.source_url)}" target="_blank" rel="noopener noreferrer">${say("فتح المصدر المرشح ↗","Open proposed source ↗")}</a><p><b>${say("فحوص آلية للبيانات فقط","Automated metadata checks only")} (${Number(report.completeness ?? 0)}%)</b></p><ul>${checks}</ul><p>${say("لم يتحقق الفحص الآلي من هوية الناشر أو الترخيص أو الجودة التعليمية. راجع هذه النقاط قبل الاعتماد.","Automation has not verified provider identity, licensing, or educational quality. Check these before approval.")}</p><div class="review-actions"><button class="button primary" type="button" data-resource-decision="approved">${say("اعتماد وإضافة للمكتبة","Approve and add to library")}</button><button class="button outline" type="button" data-resource-decision="rejected">${say("رفض","Reject")}</button></div></article>`;
+    return `<article class="review-card" data-resource-submission-id="${esc(item.id)}"><h3>${esc(item.title)}</h3><p>${esc(item.kind)} · ${esc(item.description)}</p><a href="${esc(item.source_url)}" target="_blank" rel="noopener noreferrer">${say("فتح المصدر المرشح ↗","Open proposed source ↗")}</a><p><b>${say("فحوص آلية للبيانات فقط","Automated metadata checks only")} (${Number(report.completeness ?? 0)}%)</b></p><ul>${checks}</ul><p>${say("تحقق بنفسك أن المادة متاحة مجانًا من المصدر الأصلي، وأن الرابط قانوني. الفحوص الآلية لا تثبت ذلك ولا تقيّم الجودة التعليمية.","Verify that the material is freely accessible from its original source and that linking to it is lawful. Automated checks cannot confirm this or assess educational quality.")}</p><label class="resource-review-confirm"><input type="checkbox" data-free-access-confirmation> ${say("أؤكد أنني تحققت من الإتاحة المجانية ومشروعية الرابط.","I confirm I checked free access and lawful linking.")}</label><div class="review-actions"><button class="button primary" type="button" data-resource-decision="approved">${say("اعتماد المصدر المجاني","Approve free resource")}</button><button class="button outline" type="button" data-resource-decision="rejected">${say("رفض","Reject")}</button></div></article>`;
   }
 
   async function loadResourceQueue() {
@@ -265,12 +265,17 @@
     const button = event.target.closest("[data-decision]");
     const card = button?.closest("[data-submission-id]");
     if (!button || !card) return;
+    const freeAccessConfirmed = card.querySelector("[data-free-access-confirmation]")?.checked === true;
+    if (button.dataset.decision === "approved" && !freeAccessConfirmed) {
+      status("review-status", say("تحقق من الإتاحة المجانية ومشروعية الرابط وأكد ذلك قبل الاعتماد.","Verify and confirm free access and lawful linking before approval."), true);
+      return;
+    }
     button.disabled = true;
     try {
       await api(`/admin/submissions/${encodeURIComponent(card.dataset.submissionId)}/review`, {
         method: "POST",
         headers: { Authorization: `Bearer ${moderatorToken}` },
-        body: JSON.stringify({ decision: button.dataset.decision })
+        body: JSON.stringify({ decision: button.dataset.decision, free_access_confirmed: freeAccessConfirmed })
       });
       await loadQueue();
     } catch (error) {
@@ -283,12 +288,17 @@
     const button = event.target.closest("[data-resource-decision]");
     const card = button?.closest("[data-resource-submission-id]");
     if (!button || !card) return;
+    const freeAccessConfirmed = card.querySelector("[data-free-access-confirmation]")?.checked === true;
+    if (button.dataset.resourceDecision === "approved" && !freeAccessConfirmed) {
+      status("source-review-status", say("تحقق من الإتاحة المجانية ومشروعية الرابط وأكد ذلك قبل الاعتماد.","Verify and confirm free access and lawful linking before approval."), true);
+      return;
+    }
     button.disabled = true;
     try {
       await api(`/admin/resource-submissions/${encodeURIComponent(card.dataset.resourceSubmissionId)}/review`, {
         method: "POST",
         headers: { Authorization: `Bearer ${moderatorToken}` },
-        body: JSON.stringify({ decision: button.dataset.resourceDecision })
+        body: JSON.stringify({ decision: button.dataset.resourceDecision, free_access_confirmed: freeAccessConfirmed })
       });
       await loadResourceQueue();
     } catch (error) {

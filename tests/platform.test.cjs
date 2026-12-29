@@ -249,12 +249,13 @@ test("the web app manifest is valid JSON and points to the app entry", () => {
   assert.match(entry, /<html lang="ar" dir="rtl" translate="yes">/);
   assert.match(entry, /<link rel="manifest" href="\.\/manifest\.webmanifest">/);
   assert.match(entry, /<script src="\.\/app\.js" defer><\/script>/);
+  assert.match(entry, /id="open-only" type="checkbox" checked disabled/);
 });
 
 test("the new app starts when browser storage is unavailable", () => {
   const appScript = fs.readFileSync(path.join(root, "app.js"), "utf8");
   const ids = [
-    "headline", "lang", "query", "field-grid", "resource-grid", "course-alternatives", "type", "search-form",
+    "headline", "lang", "query", "field-grid", "resource-grid", "free-learning-paths", "type", "search-form",
     "year", "open-only", "status", "results", "suggest-form", "export-saved", "suggest-status"
   ];
   const elements = new Map(ids.map(id => [id, {
@@ -283,16 +284,15 @@ test("the new app starts when browser storage is unavailable", () => {
   assert.match(elements.get("resource-grid").innerHTML, /UNESCO Open Learning/);
   assert.match(elements.get("resource-grid").innerHTML, /Excel Easy/);
   assert.match(elements.get("resource-grid").innerHTML, /freeCodeCamp/);
-  assert.match(elements.get("resource-grid").innerHTML, /Gies Online/);
-  assert.match(elements.get("resource-grid").innerHTML, /فهرس برامج مدفوعة؛ المصدر الرسمي/);
-  assert.match(elements.get("course-alternatives").innerHTML, /OpenLearn/);
+  assert.doesNotMatch(elements.get("resource-grid").innerHTML, /Gies|Coursera|edX/);
+  assert.match(elements.get("free-learning-paths").innerHTML, /OpenLearn/);
 });
 
 test("the new app searches providers and omits unsafe result links", async () => {
   const appScript = fs.readFileSync(path.join(root, "app.js"), "utf8");
   const listeners = new Map();
   const ids = [
-    "headline", "lang", "query", "field-grid", "resource-grid", "course-alternatives", "type", "search-form",
+    "headline", "lang", "query", "field-grid", "resource-grid", "free-learning-paths", "type", "search-form",
     "year", "open-only", "status", "results", "suggest-form", "export-saved", "suggest-status",
     "directory-kind", "directory-field", "directory-query", "directory-institution", "directory-affiliation-wrap",
     "directory-form", "directory-status", "directory-results", "directory-load-more"
@@ -380,8 +380,9 @@ test("the new app searches providers and omits unsafe result links", async () =>
     fetch,
     location: { protocol: "https:", origin: "https://learnfree.example" }
   });
-  assert.match(elements.get("course-alternatives").innerHTML, /Coursera/);
-  assert.match(elements.get("course-alternatives").innerHTML, /بدائل مجانية أو مفتوحة/);
+  assert.match(elements.get("free-learning-paths").innerHTML, /Business foundations|أساسيات الأعمال/);
+  assert.match(elements.get("free-learning-paths").innerHTML, /مواد مجانية من مصادرها الأصلية|Free materials from original providers/);
+  assert.doesNotMatch(elements.get("resource-grid").innerHTML, /Gies|Coursera|edX/);
   elements.get("query").value = "learning";
   assert.match(elements.get("field-grid").innerHTML, /كل العلوم/);
   assert.match(elements.get("field-grid").innerHTML, /الجراحة والطب السريري/);
@@ -401,13 +402,13 @@ test("the new app searches providers and omits unsafe result links", async () =>
   elements.get("type").value = "courses";
   listeners.get("search-form:submit")({ preventDefault() {} });
   await new Promise(resolve => setTimeout(resolve, 0));
-  assert.match(elements.get("results").innerHTML, /MIT OpenCourseWare|Coursera|Open Yale Courses/);
+  assert.match(elements.get("results").innerHTML, /MIT OpenCourseWare|Open Yale Courses/);
   assert.match(elements.get("status").textContent, /المقررات متاحة حاليًا/);
 
   listeners.get("lang:click")();
   assert.equal(document.documentElement.lang, "en");
-  assert.match(elements.get("course-alternatives").innerHTML, /Free or open alternatives/);
-  assert.match(elements.get("resource-grid").innerHTML, /Paid program catalog; official provider/);
+  assert.match(elements.get("free-learning-paths").innerHTML, /Free materials from original providers/);
+  assert.doesNotMatch(elements.get("resource-grid").innerHTML, /Gies|Coursera|edX/);
   assert.match(elements.get("field-grid").innerHTML, /All sciences/);
   assert.match(elements.get("field-grid").innerHTML, /Atomic &amp; nuclear science/);
   assert.equal(elements.get("type").value, "courses");

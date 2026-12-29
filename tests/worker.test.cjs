@@ -154,6 +154,27 @@ test("research proposals enter a pending human-review queue", async () => {
   assert.match(DB.calls.find(call => call.operation === "run").sql, /INSERT INTO submissions/);
 });
 
+test("research records are public only after a reviewer confirms free access", async () => {
+  const reviewPath = "/api/admin/submissions/abc123/review";
+  const headers = { Authorization: "Bearer secret" };
+  const unconfirmed = await worker.fetch(makeRequest(reviewPath, "POST", {
+    decision: "approved"
+  }, headers), { DB: database(), ADMIN_TOKEN: "secret" });
+  assert.equal(unconfirmed.status, 400);
+
+  const DB = database();
+  const approved = await worker.fetch(makeRequest(reviewPath, "POST", {
+    decision: "approved",
+    free_access_confirmed: true
+  }, headers), { DB, ADMIN_TOKEN: "secret" });
+  assert.equal(approved.status, 200);
+  assert.ok(DB.calls.some(call => call.sql.includes("free_access_confirmed = ?") && call.values[2] === 1));
+
+  const publicDB = database();
+  await worker.fetch(makeRequest("/api/library"), { DB: publicDB });
+  assert.match(publicDB.calls.find(call => call.operation === "all").sql, /free_access_confirmed = 1/);
+});
+
 test("duplicate DOI proposals and cross-origin writes are rejected", async () => {
   const DB = database({ duplicate: { id: "existing" } });
   const response = await worker.fetch(makeRequest("/api/submissions", "POST", {
@@ -189,8 +210,10 @@ test("resource suggestions stay pending, duplicates are blocked, and only approv
   assert.equal(duplicate.status, 409);
 
   const approvedResources = [{ title: "Reviewed course", source_url: "https://example.org/reviewed", kind: "course", description: "A reviewed resource." }];
-  const publicList = await worker.fetch(makeRequest("/api/resources"), { DB: database({ approvedResources }) });
+  const publicDB = database({ approvedResources });
+  const publicList = await worker.fetch(makeRequest("/api/resources"), { DB: publicDB });
   assert.deepEqual((await publicList.json()).resources, approvedResources);
+  assert.match(publicDB.calls.find(call => call.operation === "all").sql, /free_access_confirmed = 1/);
 });
 
 test("resource review queue and decisions require moderator authorization", async () => {
@@ -200,11 +223,21 @@ test("resource review queue and decisions require moderator authorization", asyn
   });
   assert.equal(unauthorized.status, 401);
 
-  const response = await worker.fetch(makeRequest("/api/admin/resource-submissions/abc123/review", "POST", {
+  const reviewPath = "/api/admin/resource-submissions/abc123/review";
+  const headers = { Authorization: "Bearer secret" };
+  const unconfirmed = await worker.fetch(makeRequest(reviewPath, "POST", {
     decision: "approved"
-  }, { Authorization: "Bearer secret" }), { DB: database(), ADMIN_TOKEN: "secret" });
+  }, headers), { DB: database(), ADMIN_TOKEN: "secret" });
+  assert.equal(unconfirmed.status, 400);
+
+  const DB = database();
+  const response = await worker.fetch(makeRequest(reviewPath, "POST", {
+    decision: "approved",
+    free_access_confirmed: true
+  }, headers), { DB, ADMIN_TOKEN: "secret" });
   assert.equal(response.status, 200);
   assert.match((await response.json()).status, /approved/);
+  assert.ok(DB.calls.some(call => call.sql.includes("free_access_confirmed = ?") && call.values[2] === 1));
 });
 
 test("room messages are validated and saved only to existing rooms", async () => {

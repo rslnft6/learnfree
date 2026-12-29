@@ -267,7 +267,7 @@ async function handleApi(request, env, url) {
   if (request.method === "GET" && url.pathname === "/api/resources") {
     const query = trim(url.searchParams.get("q")).slice(0, 160);
     const { results } = await env.DB.prepare(
-      "SELECT title, source_url, kind, description, reviewed_at FROM resource_submissions WHERE status = 'approved' AND (title LIKE ? OR description LIKE ?) ORDER BY reviewed_at DESC LIMIT 100"
+      "SELECT title, source_url, kind, description, reviewed_at FROM resource_submissions WHERE status = 'approved' AND free_access_confirmed = 1 AND (title LIKE ? OR description LIKE ?) ORDER BY reviewed_at DESC LIMIT 100"
     ).bind(`%${query}%`, `%${query}%`).all();
     return json({ resources: results || [] });
   }
@@ -275,7 +275,7 @@ async function handleApi(request, env, url) {
   if (request.method === "GET" && url.pathname === "/api/library") {
     const query = trim(url.searchParams.get("q")).slice(0, 160);
     const { results } = await env.DB.prepare(
-      "SELECT id, title, authors, doi, source_url, abstract, reviewed_at FROM submissions WHERE status = 'approved' AND (title LIKE ? OR authors LIKE ? OR abstract LIKE ?) ORDER BY reviewed_at DESC LIMIT 20"
+      "SELECT id, title, authors, doi, source_url, abstract, reviewed_at FROM submissions WHERE status = 'approved' AND free_access_confirmed = 1 AND (title LIKE ? OR authors LIKE ? OR abstract LIKE ?) ORDER BY reviewed_at DESC LIMIT 20"
     ).bind(`%${query}%`, `%${query}%`, `%${query}%`).all();
     return json({ results: results || [] });
   }
@@ -320,9 +320,14 @@ async function handleApi(request, env, url) {
       try { data = await readJson(request); } catch (cause) { return error(cause.message); }
       const decision = data.decision;
       if (!["approved", "rejected"].includes(decision)) return error("Decision must be approved or rejected.");
+      if (decision === "approved" && data.free_access_confirmed !== true) {
+        return error("Confirm that the research record links to freely accessible material before approval.");
+      }
+      const freeAccessConfirmed = decision === "approved" ? 1 : 0;
+      const reviewerNote = trim(data.note).slice(0, 1000) || (freeAccessConfirmed ? "Reviewer confirmed free access and lawful linking." : "");
       const result = await env.DB.prepare(
-        "UPDATE submissions SET status = ?, reviewer_note = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'"
-      ).bind(decision, trim(data.note).slice(0, 1000), reviewMatch[1]).run();
+        "UPDATE submissions SET status = ?, reviewer_note = ?, free_access_confirmed = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'"
+      ).bind(decision, reviewerNote, freeAccessConfirmed, reviewMatch[1]).run();
       if (!result.meta.changes) return error("Pending submission not found.", 404);
       return json({ id: reviewMatch[1], status: decision });
     }
@@ -332,9 +337,14 @@ async function handleApi(request, env, url) {
       try { data = await readJson(request); } catch (cause) { return error(cause.message); }
       const decision = data.decision;
       if (!["approved", "rejected"].includes(decision)) return error("Decision must be approved or rejected.");
+      if (decision === "approved" && data.free_access_confirmed !== true) {
+        return error("Confirm that the resource is freely accessible and lawfully linked before approval.");
+      }
+      const freeAccessConfirmed = decision === "approved" ? 1 : 0;
+      const reviewerNote = trim(data.note).slice(0, 1000) || (freeAccessConfirmed ? "Reviewer confirmed free access and lawful linking." : "");
       const result = await env.DB.prepare(
-        "UPDATE resource_submissions SET status = ?, reviewer_note = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'"
-      ).bind(decision, trim(data.note).slice(0, 1000), resourceReviewMatch[1]).run();
+        "UPDATE resource_submissions SET status = ?, reviewer_note = ?, free_access_confirmed = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'"
+      ).bind(decision, reviewerNote, freeAccessConfirmed, resourceReviewMatch[1]).run();
       if (!result.meta.changes) return error("Pending resource proposal not found.", 404);
       return json({ id: resourceReviewMatch[1], status: decision });
     }
