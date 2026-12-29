@@ -69,6 +69,10 @@
     await loadMessages();
   }
 
+  setInterval(() => {
+    if (!document.hidden) loadMessages();
+  }, 5000);
+
   async function loadRooms() {
     try {
       const data = await api("/rooms");

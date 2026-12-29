@@ -45,3 +45,22 @@ input,select,textarea{background:#080808}
 .alternative-card>small{color:var(--gold);font-size:11px}
 .alternative-links{display:flex;flex-wrap:wrap;gap:7px 12px;margin-top:8px;font-size:12px}
 @media(max-width:560px){.alternative-grid{grid-template-columns:1fr}}
+.honor-strip{overflow:hidden;border-block:1px solid #ffffff12;background:#080808;color:#dce7ed}
+.honor-strip-track{display:flex;width:max-content;gap:36px;padding:10px 0;animation:honor-scroll 38s linear infinite}
+.honor-strip-track span{white-space:nowrap;font-size:12px;font-weight:750;letter-spacing:.01em}
+.honor-strip-track span::after{content:"◆";margin-inline-start:36px;color:var(--gold)}
+@keyframes honor-scroll{to{transform:translateX(-50%)}}
+[dir="ltr"] .honor-strip-track{animation-direction:reverse}
+.role-grid,.ai-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.role-card,.ai-card{min-width:0;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--text)}
+.role-card p,.ai-card span{display:block;color:var(--muted);font-size:13px;margin:7px 0 0}
+.community-thanks{margin:18px 0 14px;padding:16px;border-inline-start:3px solid var(--gold);background:#ffffff05;border-radius:10px;color:#cddae5;font-size:13px}
+.role-card b,.ai-card b{color:var(--text)}
+.ai-card{display:grid;gap:5px;transition:.2s}
+.ai-card:hover{border-color:var(--gold);transform:translateY(-2px)}
+.ai-card small{color:var(--gold)}
+@media(prefers-reduced-motion:reduce){.honor-strip-track{animation:none}}
+@media(max-width:850px){.role-grid,.ai-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.role-grid,.ai-grid{grid-template-columns:1fr}}
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI","Noto Sans Arabic","Noto Sans Urdu","Noto Kufi Arabic","Noto Sans Devanagari","Noto Sans CJK SC","Microsoft JhengHei",Arial,sans-serif}
+#lang{min-width:82px;white-space:nowrap}
