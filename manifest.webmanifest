@@ -7,8 +7,8 @@
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#071321",
-  "theme_color": "#071321",
+  "background_color": "#030303",
+  "theme_color": "#030303",
   "icons": [
     {
       "src": "./learnfree-icon.svg",

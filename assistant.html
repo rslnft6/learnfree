@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#030303">
+<meta name="description" content="اختياري: مساعد تعلّم يعمل على جهازك باستخدام WebGPU.">
+<title>مساعد التعلّم المحلي — LEARN FREE</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../index.html"><span class="mark">L</span><span>LEARN FREE<small>OPEN KNOWLEDGE FOR EVERYONE</small></span></a>
+  <a class="button outline" href="../index.html" id="back-link">العودة إلى البوابة</a>
+</header>
+<main class="wrap section local-ai">
+  <div class="eyebrow">ON-DEVICE LEARNING</div>
+  <h1 id="page-title">مساعد تعلّم يعمل على جهازك</h1>
+  <p class="local-ai-intro" id="intro">يستخدم هذا المساعد نموذجًا مفتوح المصدر في متصفحك عبر WebGPU. لا يتصل بفهرس الموقع أو الإنترنت للإجابة، ولا يرسل سؤالك إلى خادم ذكاء اصطناعي.</p>
+  <section class="community-panel">
+    <h2 id="model-title">النموذج المحلي</h2>
+    <p id="model-info">Qwen3.5-0.8B مضغوط. يحتاج قرابة 1.6 غيغابايت من ذاكرة GPU؛ وقد تختلف المتطلبات حسب الجهاز والمتصفح.</p>
+    <p class="local-ai-disclosure" id="download-disclosure">يتطلب التشغيل الأول اتصالًا لتنزيل ملفات النموذج من مزوديها وحفظها في ذاكرة المتصفح. لا يبدأ التنزيل إلا بعد موافقتك والضغط على الزر. قد يمسح المتصفح هذه الملفات لاحقًا، لذلك لا نضمن العمل دون اتصال.</p>
+    <div class="local-ai-controls">
+      <label class="check"><input id="download-consent" type="checkbox"><span id="consent-label">أوافق على تنزيل ملفات النموذج الكبيرة وتخزينها في المتصفح.</span></label>
+      <button class="button primary" id="load-model" type="button" disabled>تحميل النموذج محليًا</button>
+    </div>
+    <progress id="load-progress" max="1" value="0" hidden></progress>
+    <div class="local-ai-status" id="model-status" role="status" aria-live="polite">تحقق من دعم WebGPU قبل التنزيل.</div>
+    <p class="local-ai-disclosure"><span id="license-label">ترخيص النموذج:</span> <a href="https://huggingface.co/Qwen/Qwen3.5-0.8B" target="_blank" rel="noopener noreferrer">Apache-2.0 — بطاقة Qwen3.5</a></p>
+  </section>
+  <section class="community-panel">
+    <h2 id="chat-title">اسأل المساعد</h2>
+    <p class="local-ai-disclosure" id="limits">لا يراقب بحثك أو بياناتك ولا يستنتج احتياجاتك تلقائيًا. اكتب ما تريد؛ وتحقق من المعلومات المهمة عبر مصادرها الأصلية.</p>
+    <div class="local-ai-transcript" id="transcript" aria-live="polite">
+      <p id="transcript-empty">ستظهر المحادثة هنا بعد تحميل النموذج.</p>
+    </div>
+    <form class="local-ai-form" id="chat-form">
+      <label for="question" id="question-label">سؤالك</label>
+      <textarea id="question" maxlength="4000" required placeholder="اكتب سؤالك أو الموضوع الذي تريد فهمه…"></textarea>
+      <div class="local-ai-controls">
+        <button class="button primary" id="send-question" type="submit" disabled>أرسل السؤال</button>
+        <button class="button outline" id="clear-chat" type="button">مسح المحادثة</button>
+      </div>
+    </form>
+  </section>
+</main>
+<script type="module" src="./assistant.js"></script>
+</body>
+</html>

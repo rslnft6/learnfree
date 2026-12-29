@@ -13,9 +13,9 @@ const CONTENT_SECURITY_POLICY = [
   "form-action 'self'",
   "img-src 'self' data:",
   "style-src 'self'",
-  "script-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
   "worker-src 'self'",
-  "connect-src 'self' https://api.openalex.org https://api.crossref.org https://www.ebi.ac.uk https://eutils.ncbi.nlm.nih.gov https://api.openaire.eu https://api.archives-ouvertes.fr https://openlibrary.org https://archive.org https://api.datacite.org https://zenodo.org https://www.wikidata.org",
+  "connect-src 'self' https://api.openalex.org https://api.crossref.org https://www.ebi.ac.uk https://eutils.ncbi.nlm.nih.gov https://api.openaire.eu https://api.archives-ouvertes.fr https://openlibrary.org https://archive.org https://api.datacite.org https://zenodo.org https://www.wikidata.org https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com",
   "upgrade-insecure-requests"
 ].join("; ");
 const MAX_BODY_BYTES = 12_000;
@@ -274,7 +274,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname.startsWith("/api/")) return await handleApi(request, env, url);
-      if (request.method === "GET" && STATIC_PATHS.has(url.pathname) && env.ASSETS) {
+      if (request.method === "GET" && (STATIC_PATHS.has(url.pathname) || url.pathname.startsWith("/dist/")) && env.ASSETS) {
         const response = await env.ASSETS.fetch(request);
         const headers = new Headers(response.headers);
         headers.set("content-security-policy", CONTENT_SECURITY_POLICY);

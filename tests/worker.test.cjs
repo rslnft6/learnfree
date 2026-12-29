@@ -68,6 +68,22 @@ test("health reports the configured D1 binding", async () => {
   assert.deepEqual(await response.json(), { ok: true, service: "learnfree-api", database: "connected" });
 });
 
+test("assistant bundle assets are served with the WebGPU model host policy", async () => {
+  const response = await worker.fetch(makeRequest("/dist/assistant.html"), {
+    ASSETS: { fetch: async () => new Response("<main>assistant</main>") }
+  });
+  assert.equal(response.status, 200);
+  const policy = response.headers.get("content-security-policy");
+  assert.match(policy, /wasm-unsafe-eval/);
+  assert.match(policy, /huggingface\.co/);
+  assert.match(policy, /raw\.githubusercontent\.com/);
+
+  const missing = await worker.fetch(makeRequest("/private/assistant.html"), {
+    ASSETS: { fetch: async () => new Response("not found") }
+  });
+  assert.equal(missing.status, 404);
+});
+
 test("arXiv search uses the fixed provider endpoint without requiring D1", async () => {
   const originalFetch = global.fetch;
   const xml = `<?xml version="1.0"?>

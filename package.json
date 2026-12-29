@@ -5,8 +5,15 @@
   "description": "Privacy-first multilingual federated search for free learning and open knowledge.",
   "scripts": {
     "test": "node --test tests/*.test.cjs",
-    "check": "node --check app.js && node --check community.js && node --check service-worker.js && node --check worker/index.mjs",
-    "dev:edge": "npx wrangler dev",
-    "deploy": "npx wrangler deploy"
+    "check": "node --check app.js && node --check community.js && node --check service-worker.js && node --input-type=module --check < assistant.js && node --input-type=module --check < assistant.worker.js && node --check assistant.vite.config.mjs && node --check worker/index.mjs",
+    "build:assistant": "vite build --config assistant.vite.config.mjs",
+    "dev:edge": "npm run build:assistant && npx wrangler dev",
+    "deploy": "npm run build:assistant && npx wrangler deploy"
+  },
+  "dependencies": {
+    "@mlc-ai/web-llm": "0.2.89"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6"
   }
 }

@@ -21,3 +21,27 @@ input,select,textarea{background:#080808}
 :is(a,button,input,select,textarea):focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
 @media(max-width:850px){.hero{min-height:510px;padding-block:90px 64px}.hero::before{width:100vw;inset-inline-end:-28%;opacity:.4}}
 @media(max-width:560px){.hero{min-height:0;padding-block:74px 44px}.hero::before{width:125vw;inset-block-start:-9%;inset-inline-end:-55%;opacity:.32}}
+.top-actions .assistant-link{display:inline-flex}
+@media(max-width:560px){.top-actions .assistant-link{display:inline-flex;padding:7px 10px;font-size:11px}}
+.local-ai{max-width:860px;margin-inline:auto}
+.local-ai h1{font-size:clamp(30px,5vw,46px);line-height:1.15;margin:12px 0}
+.local-ai-intro{color:var(--muted);max-width:760px}
+.local-ai-controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:18px}
+.local-ai-status{min-height:24px;color:var(--muted);font-size:13px;margin-top:12px}
+.local-ai-transcript{display:grid;gap:10px;margin-block:18px;min-height:120px}
+.local-ai-message{padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:#ffffff06;white-space:pre-wrap;overflow-wrap:anywhere}
+.local-ai-message[data-role="assistant"]{border-inline-start:3px solid var(--cyan)}
+.local-ai-form{display:grid;gap:10px}
+.local-ai-form textarea{min-height:110px;resize:vertical}
+.local-ai-disclosure{font-size:12px;color:var(--muted)}
+.local-ai .community-panel{margin-top:16px}
+.alternatives-section{margin-top:34px}
+.alternatives-section>h3{font-size:clamp(20px,3vw,27px);margin:0 0 6px}
+.alternatives-section>p{max-width:760px;color:var(--muted);font-size:13px;margin:0 0 16px}
+.alternative-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+.alternative-card{padding:16px;border:1px solid var(--line);border-radius:14px;background:#0a0a0a}
+.alternative-card h3{margin:0 0 4px;font-size:16px}
+.alternative-card p{color:var(--muted);font-size:12px;margin:0 0 8px}
+.alternative-card>small{color:var(--gold);font-size:11px}
+.alternative-links{display:flex;flex-wrap:wrap;gap:7px 12px;margin-top:8px;font-size:12px}
+@media(max-width:560px){.alternative-grid{grid-template-columns:1fr}}

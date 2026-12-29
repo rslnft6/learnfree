@@ -254,7 +254,7 @@ test("the web app manifest is valid JSON and points to the app entry", () => {
 test("the new app starts when browser storage is unavailable", () => {
   const appScript = fs.readFileSync(path.join(root, "app.js"), "utf8");
   const ids = [
-    "headline", "lang", "query", "field-grid", "resource-grid", "type", "search-form",
+    "headline", "lang", "query", "field-grid", "resource-grid", "course-alternatives", "type", "search-form",
     "year", "open-only", "status", "results", "suggest-form", "export-saved", "suggest-status"
   ];
   const elements = new Map(ids.map(id => [id, {
@@ -280,13 +280,17 @@ test("the new app starts when browser storage is unavailable", () => {
   assert.equal(document.documentElement.lang, "ar");
   assert.match(elements.get("status").textContent, /تعذر الوصول إلى التخزين المحلي/);
   assert.match(elements.get("resource-grid").innerHTML, /Bibliotheca Alexandrina|Harvard Online/);
+  assert.match(elements.get("resource-grid").innerHTML, /UNESCO Open Learning/);
+  assert.match(elements.get("resource-grid").innerHTML, /Excel Easy/);
+  assert.match(elements.get("resource-grid").innerHTML, /freeCodeCamp/);
+  assert.match(elements.get("course-alternatives").innerHTML, /OpenLearn/);
 });
 
 test("the new app searches providers and omits unsafe result links", async () => {
   const appScript = fs.readFileSync(path.join(root, "app.js"), "utf8");
   const listeners = new Map();
   const ids = [
-    "headline", "lang", "query", "field-grid", "resource-grid", "type", "search-form",
+    "headline", "lang", "query", "field-grid", "resource-grid", "course-alternatives", "type", "search-form",
     "year", "open-only", "status", "results", "suggest-form", "export-saved", "suggest-status",
     "directory-kind", "directory-field", "directory-query", "directory-institution", "directory-affiliation-wrap",
     "directory-form", "directory-status", "directory-results", "directory-load-more"
@@ -306,9 +310,14 @@ test("the new app searches providers and omits unsafe result links", async () =>
     const requestUrl = String(url);
     requests.push(requestUrl);
     if (requestUrl.includes("api.openalex.org/authors")) {
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({ results: [
-        { id: "https://openalex.org/A123", display_name: "A. Scientist", orcid: "https://orcid.org/0000-0000-0000-0001", works_count: 42, cited_by_count: 900, x_concepts: [{ display_name: "History of science" }], last_known_institutions: [{ display_name: "Example University" }] }
-      ] }) });
+      const request = new URL(requestUrl);
+      const nextPage = request.searchParams.get("cursor") === "cursor-authors-next";
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({
+        results: nextPage
+          ? [{ id: "https://openalex.org/A456", display_name: "B. Scientist", works_count: 18, cited_by_count: 70, last_known_institutions: [{ display_name: "Example University" }] }]
+          : [{ id: "https://openalex.org/A123", display_name: "A. Scientist", orcid: "https://orcid.org/0000-0000-0000-0001", works_count: 42, cited_by_count: 900, x_concepts: [{ display_name: "History of science" }], last_known_institutions: [{ display_name: "Example University" }] }],
+        meta: { next_cursor: nextPage ? null : "cursor-authors-next", count: 2 }
+      }) });
     }
     if (requestUrl.includes("api.openalex.org/institutions")) {
       const request = new URL(requestUrl);
@@ -317,12 +326,12 @@ test("the new app searches providers and omits unsafe result links", async () =>
         results: nextPage
           ? [{ id: "https://openalex.org/I456", display_name: "Example Institute", country_code: "EG", type: "education", homepage_url: "https://institute.example", works_count: 120 }]
           : [{ id: "https://openalex.org/I123", display_name: "Example University", country_code: "EG", type: "education", homepage_url: "https://example.edu", works_count: 700 }],
-        meta: { next_cursor: nextPage ? null : "cursor-next" }
+        meta: { next_cursor: nextPage ? null : "cursor-next", count: 32091 }
       }) });
     }
     if (new URL(requestUrl).searchParams.get("filter") === "type:book") {
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ results: [
-        { id: "https://openalex.org/W123", title: "Academic book result", publication_year: 2023, authorships: [{ author: { display_name: "A. Author" } }], open_access: { is_oa: true } }
+        { id: "https://openalex.org/W123", doi: "10.5678/book", title: "Academic book result", publication_year: 2023, authorships: [{ author: { display_name: "A. Author" } }], open_access: { is_oa: true }, best_oa_location: { landing_page_url: "https://repository.example/open-book" } }
       ] }) });
     }
     if (requestUrl.includes("/api/search/arxiv")) {
@@ -348,6 +357,10 @@ test("the new app searches providers and omits unsafe result links", async () =>
           { title: ["Accessible result"], URL: "https://example.org/result", DOI: "10.1/example" },
           { title: ["Unsafe result"], URL: "javascript:alert(1)" }
         ] } }
+      : requestUrl.includes("api.openalex.org/works")
+        ? { results: [
+          { id: "https://openalex.org/WOA", doi: "10.9876/open", title: "Legal open repository version", publication_year: 2024, open_access: { is_oa: true }, best_oa_location: { landing_page_url: "https://repository.example/open-paper", pdf_url: "https://repository.example/open-paper.pdf" } }
+        ] }
       : requestUrl.includes("api.openalex.org")
         ? { results: [] }
         : { resultList: { result: [] } };
@@ -365,13 +378,19 @@ test("the new app searches providers and omits unsafe result links", async () =>
     fetch,
     location: { protocol: "https:", origin: "https://learnfree.example" }
   });
+  assert.match(elements.get("course-alternatives").innerHTML, /Coursera/);
+  assert.match(elements.get("course-alternatives").innerHTML, /بدائل مجانية أو مفتوحة/);
   elements.get("query").value = "learning";
+  assert.match(elements.get("field-grid").innerHTML, /كل العلوم/);
+  assert.match(elements.get("field-grid").innerHTML, /الجراحة والطب السريري/);
+  assert.match(elements.get("field-grid").innerHTML, /علوم الذرة والفيزياء النووية/);
   listeners.get("search-form:submit")({ preventDefault() {} });
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.match(elements.get("results").innerHTML, /Accessible result/);
   assert.match(elements.get("results").innerHTML, /arXiv learning paper/);
   assert.match(elements.get("results").innerHTML, /Internet Archive learning book/);
   assert.match(elements.get("results").innerHTML, /HAL open research/);
+  assert.match(elements.get("results").innerHTML, /href="https:\/\/repository\.example\/open-paper"/);
   assert.match(elements.get("results").innerHTML, /Google Scholar|Semantic Scholar/);
   assert.ok(elements.get("results").innerHTML.indexOf("arXiv learning paper") < elements.get("results").innerHTML.indexOf("HAL open research"));
   assert.doesNotMatch(elements.get("results").innerHTML, /Unsafe result|javascript:/);
@@ -385,6 +404,9 @@ test("the new app searches providers and omits unsafe result links", async () =>
 
   listeners.get("lang:click")();
   assert.equal(document.documentElement.lang, "en");
+  assert.match(elements.get("course-alternatives").innerHTML, /Free or open alternatives/);
+  assert.match(elements.get("field-grid").innerHTML, /All sciences/);
+  assert.match(elements.get("field-grid").innerHTML, /Atomic &amp; nuclear science/);
   assert.equal(elements.get("type").value, "courses");
   assert.match(elements.get("results").innerHTML, /No unified course catalog is connected/);
 
@@ -403,6 +425,7 @@ test("the new app searches providers and omits unsafe result links", async () =>
   listeners.get("search-form:submit")({ preventDefault() {} });
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.match(elements.get("results").innerHTML, /Academic book result/);
+  assert.match(elements.get("results").innerHTML, /href="https:\/\/repository\.example\/open-book"/);
 
   elements.get("directory-query").value = "Ibn al-Haytham";
   elements.get("directory-field").value = "History & archaeology";
@@ -422,12 +445,19 @@ test("the new app searches providers and omits unsafe result links", async () =>
   assert.ok(affiliationSearch);
   assert.equal(affiliationSearch.searchParams.get("filter"), "last_known_institutions.id:I123");
   assert.equal(affiliationSearch.searchParams.get("search"), "History History & archaeology");
+  assert.equal(elements.get("directory-load-more").hidden, false);
+  assert.match(elements.get("directory-status").textContent, /of 2 researcher profiles indexed in OpenAlex/);
+  await listeners.get("directory-load-more:click")();
+  assert.match(elements.get("directory-results").innerHTML, /B\. Scientist/);
+  assert.match(elements.get("directory-status").textContent, /2 of 2 OpenAlex records/);
+  assert.equal(elements.get("directory-load-more").hidden, true);
 
   elements.get("directory-kind").value = "universities";
   listeners.get("directory-kind:change")();
   assert.equal(elements.get("directory-affiliation-wrap").hidden, true);
   await listeners.get("directory-form:submit")({ preventDefault() {} });
   assert.match(elements.get("directory-results").innerHTML, /Example University/);
+  assert.match(elements.get("directory-status").textContent, /of 32,091 education institutions indexed in OpenAlex/);
   assert.equal(elements.get("directory-load-more").hidden, false);
   await listeners.get("directory-load-more:click")();
   assert.match(elements.get("directory-results").innerHTML, /Example Institute/);

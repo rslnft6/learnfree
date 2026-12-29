@@ -1,0 +1,11 @@
+node_modules/
+.git/
+.wrangler/
+.parcel-cache/
+tests/
+worker/
+*.md
+package*.json
+wrangler.toml
+/.gitignore
+/.assetsignore
