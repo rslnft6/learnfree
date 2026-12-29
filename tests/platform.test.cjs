@@ -283,6 +283,8 @@ test("the new app starts when browser storage is unavailable", () => {
   assert.match(elements.get("resource-grid").innerHTML, /UNESCO Open Learning/);
   assert.match(elements.get("resource-grid").innerHTML, /Excel Easy/);
   assert.match(elements.get("resource-grid").innerHTML, /freeCodeCamp/);
+  assert.match(elements.get("resource-grid").innerHTML, /Gies Online/);
+  assert.match(elements.get("resource-grid").innerHTML, /فهرس برامج مدفوعة؛ المصدر الرسمي/);
   assert.match(elements.get("course-alternatives").innerHTML, /OpenLearn/);
 });
 
@@ -405,6 +407,7 @@ test("the new app searches providers and omits unsafe result links", async () =>
   listeners.get("lang:click")();
   assert.equal(document.documentElement.lang, "en");
   assert.match(elements.get("course-alternatives").innerHTML, /Free or open alternatives/);
+  assert.match(elements.get("resource-grid").innerHTML, /Paid program catalog; official provider/);
   assert.match(elements.get("field-grid").innerHTML, /All sciences/);
   assert.match(elements.get("field-grid").innerHTML, /Atomic &amp; nuclear science/);
   assert.equal(elements.get("type").value, "courses");
