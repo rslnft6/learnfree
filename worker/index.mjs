@@ -21,6 +21,10 @@ const CONTENT_SECURITY_POLICY = [
 const MAX_BODY_BYTES = 12_000;
 const ROOM_ID = /^[a-z0-9][a-z0-9-]{1,39}$/;
 const RESOURCE_TYPES = new Set(["research", "book", "course", "dataset", "scholar", "heritage"]);
+const TRACKING_ID = /^[a-f0-9-]{36}$/i;
+const abuseWindows = new Map();
+const ABUSE_LIMITS = { message: 5, submission: 3, resourceSubmission: 3 };
+const ABUSE_WINDOW_MS = 60_000;
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
 const error = (message, status = 400) => json({ error: message }, status);
@@ -32,6 +36,40 @@ async function readJson(request) {
   const text = await request.text();
   if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) throw new Error("Request is too large.");
   try { return JSON.parse(text); } catch { throw new Error("Request body must be valid JSON."); }
+}
+
+function clientKey(request) {
+  return request.headers.get("cf-connecting-ip")
+    || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+    || "unknown";
+}
+
+function abuseCheck(request, key, limit) {
+  const now = Date.now();
+  const bucketKey = `${key}:${clientKey(request)}`;
+  const recent = (abuseWindows.get(bucketKey) || []).filter(timestamp => now - timestamp < ABUSE_WINDOW_MS);
+  if (recent.length >= limit) {
+    abuseWindows.set(bucketKey, recent);
+    return false;
+  }
+  recent.push(now);
+  abuseWindows.set(bucketKey, recent);
+  if (abuseWindows.size > 2000) {
+    for (const [bucket, timestamps] of abuseWindows) {
+      if (!timestamps.some(timestamp => now - timestamp < ABUSE_WINDOW_MS)) abuseWindows.delete(bucket);
+    }
+  }
+  return true;
+}
+
+function isPublicUrl(url) {
+  const hostname = url.hostname.toLowerCase();
+  if (["localhost", "0.0.0.0", "127.0.0.1", "::", "::1", "[::]", "[::1]"].includes(hostname)) return false;
+  if (hostname.endsWith(".local") || hostname.endsWith(".localhost") || hostname.endsWith(".internal")) return false;
+  if (/^(10|127)\./.test(hostname) || /^192\.168\./.test(hostname) || /^172\.(1[6-9]|2\d|3[01])\./.test(hostname)) return false;
+  if (/^(169\.254|0)\./.test(hostname)) return false;
+  if (/^\[(?:fc|fd|fe[89ab]|::ffff:)/i.test(hostname)) return false;
+  return true;
 }
 
 function agentReport(submission) {
@@ -63,9 +101,9 @@ function cleanSubmission(data) {
   if (!/^https?:\/\//i.test(submission.source_url) || submission.source_url.length > 2000) throw new Error("A public HTTP or HTTPS source URL is required.");
   try {
     const url = new URL(submission.source_url);
-    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) throw new Error();
+    if (url.protocol !== "https:" || url.username || url.password || !isPublicUrl(url)) throw new Error();
     submission.source_url = url.href;
-  } catch { throw new Error("Enter a valid public HTTP or HTTPS source URL."); }
+  } catch { throw new Error("Enter a valid public HTTPS source URL."); }
   if (submission.doi && submission.doi.length > 180) throw new Error("DOI is too long.");
   return submission;
 }
@@ -82,7 +120,7 @@ function cleanResourceSubmission(data) {
   if (submission.description.length > 1000) throw new Error("Resource description is too long.");
   try {
     const url = new URL(submission.source_url);
-    if (url.protocol !== "https:" || url.username || url.password) throw new Error();
+    if (url.protocol !== "https:" || url.username || url.password || !isPublicUrl(url)) throw new Error();
     submission.source_url = url.href;
   } catch { throw new Error("A valid public HTTPS resource URL is required."); }
   return submission;
@@ -214,6 +252,7 @@ async function handleApi(request, env, url) {
     if (request.method === "POST") {
       let data;
       try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+      if (!abuseCheck(request, "message", ABUSE_LIMITS.message)) return error("Too many messages. Please wait before sending another.", 429);
       const author = trim(data.author), body = trim(data.body);
       if (author.length < 1 || author.length > 48 || body.length < 1 || body.length > 2000) {
         return error("Display name (1–48 chars) and message (1–2000 chars) are required.");
@@ -233,6 +272,7 @@ async function handleApi(request, env, url) {
   if (request.method === "POST" && url.pathname === "/api/submissions") {
     let data;
     try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+    if (!abuseCheck(request, "submission", ABUSE_LIMITS.submission)) return error("Too many submissions. Please wait before trying again.", 429);
     let submission;
     try { submission = cleanSubmission(data); } catch (cause) { return error(cause.message); }
     if (submission.doi) {
@@ -250,6 +290,7 @@ async function handleApi(request, env, url) {
   if (request.method === "POST" && url.pathname === "/api/resource-submissions") {
     let data;
     try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+    if (!abuseCheck(request, "resourceSubmission", ABUSE_LIMITS.resourceSubmission)) return error("Too many submissions. Please wait before trying again.", 429);
     let submission;
     try { submission = cleanResourceSubmission(data); } catch (cause) { return error(cause.message); }
     const duplicate = await env.DB.prepare(
@@ -262,6 +303,42 @@ async function handleApi(request, env, url) {
       "INSERT INTO resource_submissions (id, title, source_url, kind, description, agent_report_json) VALUES (?, ?, ?, ?, ?, ?)"
     ).bind(id, submission.title, submission.source_url, submission.kind, submission.description, JSON.stringify(report)).run();
     return json({ submission: { id, status: "pending", agent_report: report } }, 201);
+  }
+
+  const submissionStatus = url.pathname.match(/^\/api\/submissions\/([a-f0-9-]+)\/status$/i);
+  if (request.method === "GET" && submissionStatus) {
+    const id = submissionStatus[1];
+    if (!TRACKING_ID.test(id)) return error("Invalid tracking reference.", 404);
+    const item = await env.DB.prepare(
+      "SELECT status, reviewer_name, reviewer_note, rejection_reason, submitted_at, reviewed_at FROM submissions WHERE id = ?"
+    ).bind(id).first();
+    if (!item) return error("Submission not found.", 404);
+    return json({
+      status: item.status,
+      submitted_at: item.submitted_at,
+      reviewed_at: item.reviewed_at,
+      reviewer_name: item.status === "pending" ? null : item.reviewer_name,
+      rejection_reason: item.status === "rejected" ? item.rejection_reason : null,
+      reviewer_note: item.status === "rejected" ? null : item.reviewer_note
+    });
+  }
+
+  const resourceStatus = url.pathname.match(/^\/api\/resource-submissions\/([a-f0-9-]+)\/status$/i);
+  if (request.method === "GET" && resourceStatus) {
+    const id = resourceStatus[1];
+    if (!TRACKING_ID.test(id)) return error("Invalid tracking reference.", 404);
+    const item = await env.DB.prepare(
+      "SELECT status, reviewer_name, reviewer_note, rejection_reason, submitted_at, reviewed_at FROM resource_submissions WHERE id = ?"
+    ).bind(id).first();
+    if (!item) return error("Submission not found.", 404);
+    return json({
+      status: item.status,
+      submitted_at: item.submitted_at,
+      reviewed_at: item.reviewed_at,
+      reviewer_name: item.status === "pending" ? null : item.reviewer_name,
+      rejection_reason: item.status === "rejected" ? item.rejection_reason : null,
+      reviewer_note: item.status === "rejected" ? null : item.reviewer_note
+    });
   }
 
   if (request.method === "GET" && url.pathname === "/api/resources") {
@@ -307,6 +384,12 @@ async function handleApi(request, env, url) {
       ).all();
       return json({ submissions: (results || []).map(item => ({ ...item, agent_report: JSON.parse(item.agent_report_json) })) });
     }
+    if (request.method === "GET" && url.pathname === "/api/admin/review-audit") {
+      const { results } = await env.DB.prepare(
+        "SELECT id, submission_type, submission_id, decision, reviewer_name, reviewer_note, free_access_confirmed, reviewed_at FROM review_audit ORDER BY reviewed_at DESC, id DESC LIMIT 100"
+      ).all();
+      return json({ audit: results || [] });
+    }
     const deleteMessage = url.pathname.match(/^\/api\/admin\/rooms\/([a-z0-9-]+)\/messages\/(\d+)$/i);
     if (request.method === "DELETE" && deleteMessage) {
       const result = await env.DB.prepare("DELETE FROM messages WHERE room_id = ? AND id = ?")
@@ -320,15 +403,22 @@ async function handleApi(request, env, url) {
       try { data = await readJson(request); } catch (cause) { return error(cause.message); }
       const decision = data.decision;
       if (!["approved", "rejected"].includes(decision)) return error("Decision must be approved or rejected.");
+      const reviewerName = trim(data.reviewer_name).slice(0, 100);
+      if (reviewerName.length < 2) return error("Reviewer name is required.");
       if (decision === "approved" && data.free_access_confirmed !== true) {
         return error("Confirm that the research record links to freely accessible material before approval.");
       }
       const freeAccessConfirmed = decision === "approved" ? 1 : 0;
-      const reviewerNote = trim(data.note).slice(0, 1000) || (freeAccessConfirmed ? "Reviewer confirmed free access and lawful linking." : "");
+      const reviewerNote = trim(data.note).slice(0, 1000);
+      const rejectionReason = decision === "rejected" ? trim(data.rejection_reason).slice(0, 1000) : "";
+      if (decision === "rejected" && rejectionReason.length < 3) return error("A rejection reason is required.");
       const result = await env.DB.prepare(
-        "UPDATE submissions SET status = ?, reviewer_note = ?, free_access_confirmed = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'"
-      ).bind(decision, reviewerNote, freeAccessConfirmed, reviewMatch[1]).run();
+        "UPDATE submissions SET status = ?, reviewer_name = ?, reviewer_note = ?, rejection_reason = ?, free_access_confirmed = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'"
+      ).bind(decision, reviewerName, reviewerNote, rejectionReason, freeAccessConfirmed, reviewMatch[1]).run();
       if (!result.meta.changes) return error("Pending submission not found.", 404);
+      await env.DB.prepare(
+        "INSERT INTO review_audit (submission_type, submission_id, decision, reviewer_name, reviewer_note, free_access_confirmed) VALUES (?, ?, ?, ?, ?, ?)"
+      ).bind("research", reviewMatch[1], decision, reviewerName, reviewerNote || rejectionReason, freeAccessConfirmed).run();
       return json({ id: reviewMatch[1], status: decision });
     }
     const resourceReviewMatch = url.pathname.match(/^\/api\/admin\/resource-submissions\/([a-f0-9-]+)\/review$/i);
@@ -337,15 +427,22 @@ async function handleApi(request, env, url) {
       try { data = await readJson(request); } catch (cause) { return error(cause.message); }
       const decision = data.decision;
       if (!["approved", "rejected"].includes(decision)) return error("Decision must be approved or rejected.");
+      const reviewerName = trim(data.reviewer_name).slice(0, 100);
+      if (reviewerName.length < 2) return error("Reviewer name is required.");
       if (decision === "approved" && data.free_access_confirmed !== true) {
         return error("Confirm that the resource is freely accessible and lawfully linked before approval.");
       }
       const freeAccessConfirmed = decision === "approved" ? 1 : 0;
-      const reviewerNote = trim(data.note).slice(0, 1000) || (freeAccessConfirmed ? "Reviewer confirmed free access and lawful linking." : "");
+      const reviewerNote = trim(data.note).slice(0, 1000);
+      const rejectionReason = decision === "rejected" ? trim(data.rejection_reason).slice(0, 1000) : "";
+      if (decision === "rejected" && rejectionReason.length < 3) return error("A rejection reason is required.");
       const result = await env.DB.prepare(
-        "UPDATE resource_submissions SET status = ?, reviewer_note = ?, free_access_confirmed = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'"
-      ).bind(decision, reviewerNote, freeAccessConfirmed, resourceReviewMatch[1]).run();
+        "UPDATE resource_submissions SET status = ?, reviewer_name = ?, reviewer_note = ?, rejection_reason = ?, free_access_confirmed = ?, reviewed_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'"
+      ).bind(decision, reviewerName, reviewerNote, rejectionReason, freeAccessConfirmed, resourceReviewMatch[1]).run();
       if (!result.meta.changes) return error("Pending resource proposal not found.", 404);
+      await env.DB.prepare(
+        "INSERT INTO review_audit (submission_type, submission_id, decision, reviewer_name, reviewer_note, free_access_confirmed) VALUES (?, ?, ?, ?, ?, ?)"
+      ).bind("resource", resourceReviewMatch[1], decision, reviewerName, reviewerNote || rejectionReason, freeAccessConfirmed).run();
       return json({ id: resourceReviewMatch[1], status: decision });
     }
   }

@@ -18,6 +18,8 @@ function database({ duplicate = null, resourceDuplicate = null, approvedResource
               if (sql === "SELECT 1 AS ok") return { ok: 1 };
               if (sql.includes("FROM submissions WHERE lower(doi)")) return duplicate;
               if (sql.includes("FROM resource_submissions WHERE lower(source_url)")) return resourceDuplicate;
+                if (sql.includes("FROM submissions WHERE id = ?")) return { status: "rejected", submitted_at: "2026-01-01", reviewed_at: "2026-01-02", rejection_reason: "Insufficient evidence", reviewer_note: "" };
+                if (sql.includes("FROM resource_submissions WHERE id = ?")) return { status: "pending", submitted_at: "2026-01-01", reviewed_at: null, rejection_reason: "", reviewer_note: "" };
               if (sql === "SELECT id FROM rooms WHERE id = ?") return values[0] === "research-methods" ? { id: values[0] } : null;
               return null;
             },
@@ -35,6 +37,10 @@ function database({ duplicate = null, resourceDuplicate = null, approvedResource
         first: async () => {
           calls.push({ sql, values: [], operation: "first" });
           return { ok: 1 };
+        },
+        all: async () => {
+          calls.push({ sql, values: [], operation: "all" });
+          return { results: [] };
         }
       };
     }
@@ -61,6 +67,8 @@ test("metadata assistant reports completeness without judging research quality",
   assert.equal(report.completeness, 100);
   assert.equal(report.checks.length, 5);
   assert.throws(() => cleanSubmission({ ...submission, source_url: "javascript:alert(1)" }), /HTTP or HTTPS/);
+  assert.throws(() => cleanSubmission({ ...submission, source_url: "https://127.0.0.1/paper" }), /public HTTPS/);
+  assert.throws(() => cleanSubmission({ ...submission, source_url: "https://[::1]/paper" }), /public HTTPS/);
 });
 
 test("resource submissions accept only supported kinds and public HTTPS URLs", () => {
@@ -154,7 +162,7 @@ test("research proposals enter a pending human-review queue", async () => {
   assert.match(DB.calls.find(call => call.operation === "run").sql, /INSERT INTO submissions/);
 });
 
-test("research records are public only after a reviewer confirms free access", async () => {
+test("research records are public only after a named reviewer confirms free access", async () => {
   const reviewPath = "/api/admin/submissions/abc123/review";
   const headers = { Authorization: "Bearer secret" };
   const unconfirmed = await worker.fetch(makeRequest(reviewPath, "POST", {
@@ -165,10 +173,12 @@ test("research records are public only after a reviewer confirms free access", a
   const DB = database();
   const approved = await worker.fetch(makeRequest(reviewPath, "POST", {
     decision: "approved",
-    free_access_confirmed: true
+    free_access_confirmed: true,
+    reviewer_name: "Dr. Reviewer"
   }, headers), { DB, ADMIN_TOKEN: "secret" });
   assert.equal(approved.status, 200);
-  assert.ok(DB.calls.some(call => call.sql.includes("free_access_confirmed = ?") && call.values[2] === 1));
+  assert.ok(DB.calls.some(call => call.sql.includes("free_access_confirmed = ?") && call.values[4] === 1));
+  assert.ok(DB.calls.some(call => call.sql.includes("INSERT INTO review_audit")));
 
   const publicDB = database();
   await worker.fetch(makeRequest("/api/library"), { DB: publicDB });
@@ -233,11 +243,12 @@ test("resource review queue and decisions require moderator authorization", asyn
   const DB = database();
   const response = await worker.fetch(makeRequest(reviewPath, "POST", {
     decision: "approved",
-    free_access_confirmed: true
+    free_access_confirmed: true,
+    reviewer_name: "Dr. Reviewer"
   }, headers), { DB, ADMIN_TOKEN: "secret" });
   assert.equal(response.status, 200);
   assert.match((await response.json()).status, /approved/);
-  assert.ok(DB.calls.some(call => call.sql.includes("free_access_confirmed = ?") && call.values[2] === 1));
+  assert.ok(DB.calls.some(call => call.sql.includes("free_access_confirmed = ?") && call.values[4] === 1));
 });
 
 test("room messages are validated and saved only to existing rooms", async () => {
@@ -254,10 +265,43 @@ test("room messages are validated and saved only to existing rooms", async () =>
   assert.equal(tooLong.status, 400);
 });
 
+test("rejections require reasons and tracking reveals only request status", async () => {
+  const headers = { Authorization: "Bearer secret" };
+  const missingReason = await worker.fetch(makeRequest("/api/admin/submissions/abc123/review", "POST", {
+    decision: "rejected",
+    reviewer_name: "Dr. Reviewer"
+  }, headers), { DB: database(), ADMIN_TOKEN: "secret" });
+  assert.equal(missingReason.status, 400);
+
+  const id = "123e4567-e89b-12d3-a456-426614174000";
+  const tracked = await worker.fetch(makeRequest(`/api/submissions/${id}/status`), { DB: database() });
+  assert.equal(tracked.status, 200);
+  assert.equal((await tracked.json()).rejection_reason, "Insufficient evidence");
+});
+
+test("public submissions are rate limited", async () => {
+  const DB = database();
+  let last;
+  for (let index = 0; index < 4; index++) {
+    last = await worker.fetch(makeRequest("/api/submissions", "POST", {
+      title: "A sufficiently complete paper title",
+      source_url: "https://example.org/paper",
+      abstract: "A detailed abstract."
+    }, { "CF-Connecting-IP": "203.0.113.10" }), { DB });
+  }
+  assert.equal(last.status, 429);
+});
+
 test("moderator routes reject missing credentials and static assets are allowlisted", async () => {
   const DB = database();
   const unauthorized = await worker.fetch(makeRequest("/api/admin/submissions"), { DB, ADMIN_TOKEN: "secret" });
   assert.equal(unauthorized.status, 401);
+
+  const audit = await worker.fetch(makeRequest("/api/admin/review-audit", "GET", undefined, { Authorization: "Bearer secret" }), {
+    DB: database(),
+    ADMIN_TOKEN: "secret"
+  }, undefined, { Authorization: "Bearer secret" });
+  assert.equal(audit.status, 200);
 
   const assets = { fetch: async request => new Response(new URL(request.url).pathname) };
   const app = await worker.fetch(makeRequest("/index.html"), { ASSETS: assets });
