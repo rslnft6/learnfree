@@ -10,6 +10,6 @@ run_worker_first = true
 
 [[d1_databases]]
 binding = "DB"
-database_name = "learnfree-db"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_name = "learnfree"
+database_id = "162fcf64-cebe-4d89-ad44-bdd07dda0b04"
 migrations_dir = "worker/migrations"

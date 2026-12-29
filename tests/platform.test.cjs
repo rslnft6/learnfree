@@ -289,11 +289,11 @@ test("the new app searches providers and omits unsafe result links", async () =>
     "headline", "lang", "query", "field-grid", "resource-grid", "type", "search-form",
     "year", "open-only", "status", "results", "suggest-form", "export-saved", "suggest-status",
     "directory-kind", "directory-field", "directory-query", "directory-institution", "directory-affiliation-wrap",
-    "directory-form", "directory-status", "directory-results"
+    "directory-form", "directory-status", "directory-results", "directory-load-more"
   ];
   const elements = new Map(ids.map(id => [id, {
     value: id === "type" ? "all" : id === "directory-kind" ? "scientists" : id === "directory-field" ? "all" : "",
-    innerHTML: "", textContent: "", dataset: {}, hidden: false,
+    innerHTML: "", textContent: "", dataset: {}, hidden: false, disabled: false,
     addEventListener(type, handler) { listeners.set(`${id}:${type}`, handler); }
   }]));
   const document = {
@@ -311,9 +311,14 @@ test("the new app searches providers and omits unsafe result links", async () =>
       ] }) });
     }
     if (requestUrl.includes("api.openalex.org/institutions")) {
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({ results: [
-        { id: "https://openalex.org/I123", display_name: "Example University", country_code: "EG", type: "education", homepage_url: "https://example.edu", works_count: 700 }
-      ] }) });
+      const request = new URL(requestUrl);
+      const nextPage = request.searchParams.get("cursor") === "cursor-next";
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({
+        results: nextPage
+          ? [{ id: "https://openalex.org/I456", display_name: "Example Institute", country_code: "EG", type: "education", homepage_url: "https://institute.example", works_count: 120 }]
+          : [{ id: "https://openalex.org/I123", display_name: "Example University", country_code: "EG", type: "education", homepage_url: "https://example.edu", works_count: 700 }],
+        meta: { next_cursor: nextPage ? null : "cursor-next" }
+      }) });
     }
     if (new URL(requestUrl).searchParams.get("filter") === "type:book") {
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ results: [
@@ -368,6 +373,7 @@ test("the new app searches providers and omits unsafe result links", async () =>
   assert.match(elements.get("results").innerHTML, /Internet Archive learning book/);
   assert.match(elements.get("results").innerHTML, /HAL open research/);
   assert.match(elements.get("results").innerHTML, /Google Scholar|Semantic Scholar/);
+  assert.ok(elements.get("results").innerHTML.indexOf("arXiv learning paper") < elements.get("results").innerHTML.indexOf("HAL open research"));
   assert.doesNotMatch(elements.get("results").innerHTML, /Unsafe result|javascript:/);
   assert.match(elements.get("status").textContent, /تعذر الاتصال ببعض المصادر/);
 
@@ -422,9 +428,29 @@ test("the new app searches providers and omits unsafe result links", async () =>
   assert.equal(elements.get("directory-affiliation-wrap").hidden, true);
   await listeners.get("directory-form:submit")({ preventDefault() {} });
   assert.match(elements.get("directory-results").innerHTML, /Example University/);
+  assert.equal(elements.get("directory-load-more").hidden, false);
+  await listeners.get("directory-load-more:click")();
+  assert.match(elements.get("directory-results").innerHTML, /Example Institute/);
+  assert.equal(elements.get("directory-load-more").hidden, true);
+
+  elements.get("directory-query").value = "";
+  elements.get("directory-field").value = "all";
+  await listeners.get("directory-form:submit")({ preventDefault() {} });
+  const globalInstitutionsRequest = requests.map(url => new URL(url)).find(url =>
+    url.hostname === "api.openalex.org" &&
+    url.pathname === "/institutions" &&
+    url.searchParams.get("filter") === "type:education" &&
+    !url.searchParams.has("search")
+  );
+  assert.ok(globalInstitutionsRequest);
+  assert.equal(globalInstitutionsRequest.searchParams.get("sort"), "works_count:desc");
 
   elements.get("directory-kind").value = "libraries";
+  elements.get("directory-query").value = "climate change & culture";
   await listeners.get("directory-form:submit")({ preventDefault() {} });
   assert.match(elements.get("directory-results").innerHTML, /Bibliotheca Alexandrina/);
   assert.match(elements.get("directory-results").innerHTML, /Library of Congress/);
+  assert.match(elements.get("directory-results").innerHTML, /Digital Public Library of America \(DPLA\)/);
+  assert.match(elements.get("directory-results").innerHTML, /https:\/\/dp\.la\/search\?q=climate%20change%20%26%20culture/);
+  assert.match(elements.get("directory-results").innerHTML, /https:\/\/catalog\.archives\.gov\/search\?q=climate%20change%20%26%20culture/);
 });
