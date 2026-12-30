@@ -209,6 +209,32 @@ const staticCopy={
     "#submit-research .eyebrow":"مراجعة المجتمع العلمي","#submit-research h2":"اقترح بحثًا للمراجعة","#submit-research .section-head p":"يتحقق مساعد البيانات الوصفية من اكتمال المعلومات والتكرار فقط. يجب أن يوافق إنسان على كل سجل؛ ولا تحكم الفحوص الآلية على جودة البحث.",
     "#submit-research button":"إرسال إلى قائمة المراجعة","#review-tools .eyebrow":"مساحة المحررين","#review-tools h2":"قائمة المراجعة البشرية","#review-tools .section-head p":"تُحمى صلاحيات المشرف بسرّ محفوظ على الخادم. لا تضع هذا السر في ملفات الموقع ولا تشاركه علنًا.",
     "#review-auth-form button":"فتح أدوات التحرير","#room-create-form button":"إنشاء غرفة"
+    ,"#submit-research h2":"اقترح بحثًا للمراجعة","#submit-research .section-head p":"يتحقق المساعد من اكتمال البيانات والتكرار فقط. تعتمد كل نتيجة نهائيًا على مراجعة بشرية."
+    ,"#submission-tracking h2":"تتبّع مساهمتك","#submission-tracking .section-head p":"استخدم المرجع الخاص الذي يظهر بعد الإرسال؛ لا يكشف بيانات مساهمين آخرين."
+    ,"#review-tools h2":"قائمة المراجعة البشرية","#review-tools .section-head p":"صلاحيات المشرف محمية بسِر الخادم ولا يجب وضعه في ملفات الموقع."
+    ,"#review-tools .source-review-section h3":"مقترحات المصادر المجانية","#review-tools .source-review-section p":"الفحوص الآلية للبيانات الوصفية فقط؛ ويجب تأكيد الإتاحة الحرة والربط القانوني."
+    ,"#room-create-form [name=id]":"معرّف الغرفة","#room-create-form [name=title]":"عنوان الغرفة","#room-create-form [name=description]":"وصف الغرفة"
+    ,"#track-resource-form button":"التحقق من حالة المصدر","#track-research-form button":"التحقق من حالة البحث"
+    ,"#message-form [name=author]":"الاسم الظاهر","#message-form [name=body]":"رسالتك","#message-form button":"إرسال الرسالة"
+    ,"#research-submit-form [name=title]":"عنوان البحث أو مجموعة البيانات","#research-submit-form [name=authors]":"المؤلفون","#research-submit-form [name=doi]":"معرّف DOI اختياري","#research-submit-form [name=source_url]":"رابط المصدر الأصلي","#research-submit-form [name=abstract]":"الملخص أو وصف موجز"
+  },
+  de:{
+  },
+  fr:{
+  },
+  es:{
+  },
+  it:{
+  },
+  tr:{
+  },
+  ur:{
+  },
+  hi:{
+  },
+  id:{
+  },
+  zh:{
   }
 };
 const fields=[
@@ -240,6 +266,50 @@ const fields=[
 ];
 Object.assign(dict.en,{freePathsTitle:"Free learning pathways",freePathsLead:"Guided routes made from freely accessible learning materials and original source links."});
 Object.assign(dict.ar,{freePathsTitle:"مسارات تعلم مجانية",freePathsLead:"مسارات إرشادية من مواد تعليمية متاحة مجانًا وروابطها الأصلية."});
+Object.assign(dict.ar,{
+  memberEyebrow:"مساحة التعلم للأعضاء",
+  memberTitle:"دخول المساحات التعليمية وحفظ التقدم",
+  memberLead:"إنشاء حساب اختياري لا يطلب بريدًا إلكترونيًا ويستخدم اسمًا ظاهرًا وعبارة دخول. تحفظ الخطة والتقدم فقط.",
+  memberName:"الاسم الظاهر",
+  memberSecret:"عبارة الدخول",
+  memberRegister:"إنشاء حساب وحفظ التقدم",
+  memberLogin:"دخول",
+  honorCountry:"الدولة",
+  honorInstitution:"الجامعة أو المعهد",
+  honorFilter:"عرض الشريط حسب الاختيار",
+  honorAllCountries:"كل الدول",
+  coachEyebrow:"مساعد التعلم الشخصي",
+  coachTitle:"خطة وصولك إلى هدفك",
+  coachLead:"اختر هدفًا ومستوى، وسينظم لك الوكيل مسارًا مجانيًا من مصادر أصلية.",
+  coachGoal:"ما الهدف الذي تريد الوصول إليه؟",
+  coachLevel:"مستوى البداية",
+  coachBeginner:"مبتدئ",
+  coachIntermediate:"متوسط",
+  coachAdvanced:"متقدم",
+  coachSubmit:"إنشاء مسار التعلم"
+});
+Object.assign(dict.en,{
+  memberEyebrow:"MEMBER LEARNING SPACE",
+  memberTitle:"Member learning and saved progress",
+  memberLead:"Optional account using a display name and passphrase. It saves your plan and progress only.",
+  memberName:"Display name",
+  memberSecret:"Passphrase",
+  memberRegister:"Create account and save progress",
+  memberLogin:"Sign in",
+  honorCountry:"Country",
+  honorInstitution:"University or institute",
+  honorFilter:"Filter the honors strip",
+  honorAllCountries:"All countries",
+  coachEyebrow:"PERSONAL LEARNING COACH",
+  coachTitle:"Plan your route to a goal",
+  coachLead:"Choose a goal and level to receive a free, source-linked learning route.",
+  coachGoal:"What goal do you want to reach?",
+  coachLevel:"Starting level",
+  coachBeginner:"Beginner",
+  coachIntermediate:"Intermediate",
+  coachAdvanced:"Advanced",
+  coachSubmit:"Create learning plan"
+});
 const freeLearningPaths=[
   {title:["Business foundations","أساسيات الأعمال"],links:[["Saylor Business Academy","https://www.saylor.org/academies/business/"],["MIT OpenCourseWare","https://ocw.mit.edu/search/?q=management"],["OpenLearn","https://www.open.edu/openlearn/money-business"]]},
   {title:["Core sciences","العلوم الأساسية"],links:[["Khan Academy","https://www.khanacademy.org/"],["OpenStax","https://openstax.org/"],["MIT OpenCourseWare","https://ocw.mit.edu/"]]},

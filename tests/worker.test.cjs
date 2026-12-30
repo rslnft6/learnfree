@@ -1,8 +1,20 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 let worker, agentReport, cleanSubmission, cleanResourceSubmission, resourceAgentReport, runAgentCycle;
 test.before(async () => {
   ({ default: worker, agentReport, cleanSubmission, cleanResourceSubmission, resourceAgentReport, runAgentCycle } = await import("../worker/index.mjs"));
+});
+
+test("Arabic interface starts in RTL and includes localized controls", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const app = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  assert.match(html, /<html lang="ar" dir="rtl"/);
+  assert.match(html, /دخول المساحات التعليمية/);
+  assert.match(html, /عرض الشريط حسب الاختيار/);
+  assert.match(app, /Object\.assign\(dict\.ar/);
+  assert.match(app, /supportedLanguages/);
 });
 
 function database({ duplicate = null, resourceDuplicate = null, approvedResources = [] } = {}) {
