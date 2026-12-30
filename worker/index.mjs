@@ -38,6 +38,26 @@ async function readJson(request) {
   try { return JSON.parse(text); } catch { throw new Error("Request body must be valid JSON."); }
 }
 
+async function sha256Text(value) {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function memberToken(request) {
+  return request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() || "";
+}
+
+async function requireMember(request, env) {
+  const token = memberToken(request);
+  if (!/^[a-f0-9]{64}$/i.test(token)) return null;
+  const sessionId = await sha256Text(token);
+  const session = await env.DB.prepare(
+    "SELECT s.member_id, p.display_name, p.language, p.goal, p.level FROM member_sessions s JOIN member_profiles p ON p.id = s.member_id WHERE s.id = ? AND s.expires_at > datetime('now')"
+  ).bind(sessionId).first();
+  return session || null;
+}
+
 function clientKey(request) {
   return request.headers.get("cf-connecting-ip")
     || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
@@ -213,6 +233,325 @@ function isModerator(request, env) {
   return safeEqual(token, env.ADMIN_TOKEN);
 }
 
+async function runAgentCycle(env, options = {}) {
+  const started = Date.now();
+  const topics = ["chemistry", "physics", "mathematics", "biology", "medicine", "astronomy", "computer science", "engineering"];
+  const countryCodes = ["US","GB","DE","FR","IT","ES","TR","EG","SA","AE","IQ","MA","DZ","TN","NG","GH","ZA","KE","UG","TZ","JP","CN","IN","PK","ID","MY","SG","AU","BR","MX","CA","SE","NL","CH","RU","UA","IR","JO","LB","SY","YE","SD","OM","QA","KW","BH","DZ"];
+  const topic = topics[Math.floor(Date.now() / 21_600_000) % topics.length];
+  const countryCode = countryCodes[Math.floor(Date.now() / 3_600_000) % countryCodes.length];
+  const report = {
+    topic,
+    countryCode,
+    discovered: 0,
+    pending: 0,
+    promoted: 0,
+    institutionsAdded: 0,
+    worksAdded: 0,
+    worksApproved: 0,
+    worksPending: 0,
+    failures: [],
+    discoveryChecked: false
+  };
+
+  const now = new Date();
+  const scheduledDiscoveryDue = now.getUTCMinutes() === 0;
+  if (!options.scheduled || scheduledDiscoveryDue) {
+    report.discoveryChecked = true;
+    try {
+    const url = `https://api.openalex.org/authors?search=${encodeURIComponent(topic)}&per-page=100&sort=cited_by_count:desc&mailto=rslnft6@gmail.com`;
+    const response = await fetch(url, {
+      headers: { "user-agent": "LEARN-FREE/1.0 (mailto:rslnft6@gmail.com)" }
+    });
+    if (!response.ok) throw new Error(`OpenAlex returned ${response.status}`);
+    const data = await response.json();
+    for (const author of data.results || []) {
+      const name = trim(author.display_name);
+      if (!name) continue;
+      const sourceId = String(author.id || "").split("/").pop();
+      if (!sourceId) continue;
+      const id = `oa-${sourceId}`;
+      const exists = await env.DB.prepare(
+        "SELECT id FROM scholars WHERE id = ? OR name = ? UNION ALL SELECT id FROM scout_candidates WHERE id = ?"
+      ).bind(id, name, id).first();
+      if (exists) continue;
+      await env.DB.prepare(
+        "INSERT OR IGNORE INTO scout_candidates (id, source, source_id, name, field, works_count, citations_count, raw_json) VALUES (?, 'openalex', ?, ?, ?, ?, ?, ?)"
+      ).bind(id, author.id || "", name, topic, author.works_count || 0, author.cited_by_count || 0, JSON.stringify(author)).run();
+      report.discovered++;
+    }
+
+    const institutionUrl = `https://api.openalex.org/institutions?filter=type:education,country_code:${countryCode}&per-page=100&sort=works_count:desc&mailto=rslnft6@gmail.com`;
+    const institutionResponse = await fetch(institutionUrl, {
+      headers: { "user-agent": "LEARN-FREE/1.0 (mailto:rslnft6@gmail.com)" }
+    });
+    if (!institutionResponse.ok) throw new Error(`OpenAlex institutions returned ${institutionResponse.status}`);
+    const institutionData = await institutionResponse.json();
+    for (const institution of institutionData.results || []) {
+      const name = trim(institution.display_name);
+      if (!name) continue;
+      const sourceId = String(institution.id || "").split("/").pop();
+      if (!sourceId) continue;
+      const id = `inst-oa-${sourceId}`;
+      const result = await env.DB.prepare(
+        "INSERT OR IGNORE INTO universities (id, name, country, city, website, openalex_id, description) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      ).bind(
+        id,
+        name,
+        institution.country_code || "",
+        institution.city || "",
+        institution.homepage_url || "",
+        institution.id || "",
+        "Source index: OpenAlex education institution record."
+      ).run();
+      if (result.meta?.changes) {
+        report.institutionsAdded++;
+        const officialUrl = trim(institution.homepage_url);
+        if (/^https?:\/\//i.test(officialUrl)) {
+          await env.DB.prepare(
+            "INSERT OR IGNORE INTO university_catalog_links (university_id, url, label, kind, source, verified) VALUES (?, ?, 'Official university catalog and homepage', 'catalog', 'openalex-homepage', 0)"
+          ).bind(id, officialUrl).run();
+        }
+      }
+    }
+    } catch (cause) {
+      report.failures.push(String(cause?.message || cause).slice(0, 160));
+    }
+  }
+
+  if (!options.scheduled || new Date().getUTCMinutes() % 6 === 0) {
+    const candidates = await env.DB.prepare(
+      "SELECT * FROM scout_candidates WHERE status = 'pending' AND citations_count >= 100 ORDER BY citations_count DESC LIMIT 100"
+    ).all();
+    for (const candidate of candidates.results || []) {
+      let raw = {};
+      try { raw = JSON.parse(candidate.raw_json || "{}"); } catch {}
+      const institution = (raw.last_known_institutions || [])[0];
+      const result = await env.DB.prepare(
+        "INSERT OR IGNORE INTO scholars (id, name, name_ar, field, country, works_count, citations_count, openalex_id, source, featured) VALUES (?, ?, '', ?, ?, ?, ?, ?, 'openalex', 0)"
+      ).bind(
+        candidate.id,
+        candidate.name,
+        candidate.field || "",
+        institution?.country_code || "",
+        candidate.works_count || 0,
+        candidate.citations_count || 0,
+        candidate.source_id || ""
+      ).run();
+      if (result.meta?.changes) {
+        await env.DB.prepare("UPDATE scout_candidates SET status = 'promoted' WHERE id = ?").bind(candidate.id).run();
+        report.promoted++;
+      }
+
+      if (candidate.source_id) {
+        try {
+          const worksUrl = new URL("https://api.openalex.org/works");
+          worksUrl.searchParams.set("filter", `author.id:${candidate.source_id}`);
+          worksUrl.searchParams.set("per-page", "50");
+          worksUrl.searchParams.set("sort", "cited_by_count:desc");
+          worksUrl.searchParams.set("select", "id,title,doi,publication_year,type,primary_location,cited_by_count,open_access");
+          worksUrl.searchParams.set("mailto", "rslnft6@gmail.com");
+          const worksResponse = await fetch(worksUrl, {
+            headers: { "user-agent": "LEARN-FREE/1.0 (mailto:rslnft6@gmail.com)" }
+          });
+          if (!worksResponse.ok) throw new Error(`OpenAlex works returned ${worksResponse.status}`);
+          const worksData = await worksResponse.json();
+          for (const work of worksData.results || []) {
+            const title = trim(work.title);
+            const openalexId = trim(work.id);
+            const doi = trim(work.doi).replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
+            const landingUrl = trim(work.primary_location?.landing_page_url);
+            const oaUrl = trim(work.open_access?.oa_url);
+            const sourceUrl = landingUrl || oaUrl || (doi ? `https://doi.org/${doi}` : "");
+            if (!title || title.length < 8 || !openalexId) continue;
+            const workId = `work-${String(openalexId).split("/").pop()}`;
+            const complete = /^https?:\/\//i.test(sourceUrl);
+            const workResult = await env.DB.prepare(
+              "INSERT OR IGNORE INTO catalog_works (id, scholar_id, openalex_id, title, doi, source_url, publication_year, work_type, venue, citations_count, is_oa, status, source, raw_json, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'openalex', ?, CASE WHEN ? THEN datetime('now') ELSE NULL END)"
+            ).bind(
+              workId,
+              candidate.id,
+              openalexId,
+              title,
+              doi || null,
+              sourceUrl || null,
+              Number(work.publication_year || 0) || null,
+              trim(work.type) || "research",
+              trim(work.primary_location?.source?.display_name),
+              Number(work.cited_by_count || 0),
+              work.open_access?.is_oa ? 1 : 0,
+              complete ? "approved" : "pending",
+              JSON.stringify(work),
+              complete ? 1 : 0
+            ).run();
+            if (workResult.meta?.changes) {
+              report.worksAdded++;
+              if (complete) report.worksApproved++;
+              else report.worksPending++;
+            }
+          }
+        } catch (cause) {
+          report.failures.push(String(cause?.message || cause).slice(0, 160));
+        }
+      }
+    }
+  }
+
+  if (!options.scheduled || new Date().getUTCMinutes() % 6 === 0) {
+    const scholars = await env.DB.prepare(
+      "SELECT id, openalex_id FROM scholars WHERE openalex_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM catalog_works w WHERE w.scholar_id = scholars.id) ORDER BY citations_count DESC, works_count DESC LIMIT 5"
+    ).all();
+    for (const scholar of scholars.results || []) {
+      try {
+        const worksUrl = new URL("https://api.openalex.org/works");
+        worksUrl.searchParams.set("filter", `author.id:${scholar.openalex_id}`);
+        worksUrl.searchParams.set("per-page", "10");
+        worksUrl.searchParams.set("sort", "cited_by_count:desc");
+        worksUrl.searchParams.set("select", "id,title,doi,publication_year,type,primary_location,cited_by_count,open_access");
+        worksUrl.searchParams.set("mailto", "rslnft6@gmail.com");
+        const worksResponse = await fetch(worksUrl, {
+          headers: { "user-agent": "LEARN-FREE/1.0 (mailto:rslnft6@gmail.com)" }
+        });
+        if (!worksResponse.ok) throw new Error(`OpenAlex works returned ${worksResponse.status}`);
+        const worksData = await worksResponse.json();
+        for (const work of worksData.results || []) {
+          const title = trim(work.title);
+          const openalexId = trim(work.id);
+          const doi = trim(work.doi).replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
+          const landingUrl = trim(work.primary_location?.landing_page_url);
+          const oaUrl = trim(work.open_access?.oa_url);
+          const sourceUrl = landingUrl || oaUrl || (doi ? `https://doi.org/${doi}` : "");
+          if (!title || title.length < 8 || !openalexId) continue;
+          const workId = `work-${String(openalexId).split("/").pop()}`;
+          const complete = /^https?:\/\//i.test(sourceUrl);
+          const workResult = await env.DB.prepare(
+            "INSERT OR IGNORE INTO catalog_works (id, scholar_id, openalex_id, title, doi, source_url, publication_year, work_type, venue, citations_count, is_oa, status, source, raw_json, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'openalex', ?, CASE WHEN ? THEN datetime('now') ELSE NULL END)"
+          ).bind(
+            workId,
+            scholar.id,
+            openalexId,
+            title,
+            doi || null,
+            sourceUrl || null,
+            Number(work.publication_year || 0) || null,
+            trim(work.type) || "research",
+            trim(work.primary_location?.source?.display_name),
+            Number(work.cited_by_count || 0),
+            work.open_access?.is_oa ? 1 : 0,
+            complete ? "approved" : "pending",
+            JSON.stringify(work),
+            complete ? 1 : 0
+          ).run();
+          if (workResult.meta?.changes) {
+            report.worksAdded++;
+            if (complete) report.worksApproved++;
+            else report.worksPending++;
+          }
+        }
+      } catch (cause) {
+        report.failures.push(String(cause?.message || cause).slice(0, 160));
+      }
+    }
+  }
+
+  const pending = await env.DB.prepare(
+    "SELECT count(*) AS count FROM scout_candidates WHERE status = 'pending'"
+  ).first();
+  report.pending = pending?.count || 0;
+  const runId = crypto.randomUUID();
+  await env.DB.prepare(
+    "INSERT INTO agent_runs (id, agent, target_type, target_id, status, verdict, detail_json, duration_ms) VALUES (?, 'discovery', 'platform', 'learnfree', 'ok', 'source_confirmed_catalog', ?, ?)"
+  ).bind(runId, JSON.stringify(report), Date.now() - started).run();
+  return { id: runId, ...report };
+}
+
+function learningSourceMatches(query, lang) {
+  const text = query.toLocaleLowerCase();
+  const terms = text.split(/\s+/).filter(term => term.length > 1);
+  const providers = [
+    { id:"khan", name:"Khan Academy", name_ar:"أكاديمية خان", url:"https://www.khanacademy.org/search?page_search_query=", videoUrl:"https://www.youtube.com/@khanacademy/search?query=", keywords:["math","رياضيات","science","علوم","physics","فيزياء","chemistry","كيمياء","biology","أحياء","computer","حاسوب","education","تعليم","english","إنجليزي","history","تاريخ","economics","اقتصاد"], format:"course", video:true },
+    { id:"mit", name:"MIT OpenCourseWare", name_ar:"مقررات MIT المفتوحة", url:"https://ocw.mit.edu/search/?q=", videoUrl:"https://ocw.mit.edu/search/?q=", keywords:["computer","حاسوب","science","علوم","physics","فيزياء","engineering","هندسة","math","رياضيات","economics","اقتصاد","business","أعمال","management","إدارة","medicine","طب"], format:"course", video:true },
+    { id:"openstax", name:"OpenStax", name_ar:"أوبن ستكس", url:"https://openstax.org/search?query=", videoUrl:"", keywords:["math","رياضيات","science","علوم","physics","فيزياء","chemistry","كيمياء","biology","أحياء","economics","اقتصاد","business","أعمال","sociology","اجتماع","medicine","طب"], format:"text", video:false },
+    { id:"teded", name:"TED-Ed", name_ar:"TED-Ed", url:"https://ed.ted.com/search?qs=", videoUrl:"https://ed.ted.com/search?qs=", keywords:["science","علوم","history","تاريخ","psychology","علم النفس","medicine","طب","culture","ثقافة","language","لغة","environment","بيئة","literature","أدب"], format:"video", video:true },
+    { id:"freecodecamp", name:"freeCodeCamp", name_ar:"فري كود كامب", url:"https://www.freecodecamp.org/search/?query=", videoUrl:"https://www.youtube.com/@freecodecamp/search?query=", keywords:["code","برمج","coding","برمجة","computer","حاسوب","python","javascript","web","ويب","ai","ذكاء اصطناعي","data","بيانات","cyber","أمن"], format:"course", video:true },
+    { id:"gcf", name:"GCFGlobal", name_ar:"GCF العالمية", url:"https://edu.gcfglobal.org/en/search/?q=", videoUrl:"https://edu.gcfglobal.org/en/search/?q=", keywords:["excel","إكسل","computer","حاسوب","office","أوفيس","digital","رقمي","word","إكسل","internet","إنترنت","career","عمل"], format:"course", video:true },
+    { id:"microsoft", name:"Microsoft Learn", name_ar:"Microsoft Learn", url:"https://learn.microsoft.com/search/?terms=", videoUrl:"", keywords:["excel","إكسل","azure","cloud","سحابة","computer","حاسوب","power","بيانات","ai","ذكاء اصطناعي","business","أعمال","office","أوفيس","security","أمن"], format:"course", video:false },
+    { id:"openlearn", name:"The Open University", name_ar:"الجامعة المفتوحة", url:"https://www.open.edu/openlearn/search", videoUrl:"", keywords:["business","أعمال","management","إدارة","history","تاريخ","science","علوم","education","تعليم","law","قانون","languages","لغات","english","إنجليزي","psychology","علم النفس"], format:"course", video:true },
+    { id:"bbc", name:"BBC Learning English", name_ar:"بي بي سي لتعلم الإنجليزية", url:"https://www.bbc.co.uk/learningenglish/search?q=", videoUrl:"https://www.youtube.com/@bbclearningenglish/search?query=", keywords:["english","إنجليزي","language","لغة","grammar","قواعد","pronunciation","نطق","speaking","محادثة","vocabulary","مفردات"], format:"video", video:true },
+    { id:"saylor", name:"Saylor Academy", name_ar:"أكاديمية سايلور", url:"https://learn.saylor.org/search/index.php?search=", videoUrl:"", keywords:["business","أعمال","management","إدارة","economics","اقتصاد","computer","حاسوب","history","تاريخ","philosophy","فلسفة","politics","سياسة"], format:"course", video:false }
+  ];
+  const encoded = encodeURIComponent(query);
+  return providers.map(provider => {
+    const haystack = `${provider.name} ${provider.name_ar} ${provider.keywords.join(" ")}`.toLocaleLowerCase();
+    let score = terms.reduce((total, term) => total + (haystack.includes(term) ? 3 : 0), 0);
+    if (provider.format === "video" && /(video|فيديو|شرح|lesson|درس)/.test(text)) score += 4;
+    if (!terms.length) score = 0;
+    return { ...provider, score, url: `${provider.url}${encoded}`, videoUrl: provider.videoUrl ? `${provider.videoUrl}${encoded}` : "" };
+  }).sort((a,b) => b.score-a.score).slice(0,12).map(provider => ({
+    id: provider.id,
+    name: lang === "ar" ? provider.name_ar : provider.name,
+    name_en: provider.name,
+    url: provider.url,
+    videoUrl: provider.videoUrl,
+    format: provider.format,
+    video: provider.video,
+    score: provider.score
+  }));
+}
+
+function learningPlan(goal, level) {
+  const text = goal.toLocaleLowerCase();
+  let route = {
+    title: "العلوم والمهارات الأساسية",
+    steps: [
+      ["تعريف الهدف وتحديد نقطة البداية", "https://www.khanacademy.org/"],
+      ["بناء الأساسيات بالممارسة", "https://openstax.org/"],
+      ["مشاريع ومختبرات تطبيقية", "https://ocw.mit.edu/"],
+      ["تحقق موثّق وإكمال المسار", "https://www.open.edu/openlearn/"]
+    ]
+  };
+  if (/(excel|إكسل|spreadsheet|جدول)/.test(text)) {
+    route = { title: "مسار Excel والمهارات الرقمية", steps: [
+      ["أساسيات الخلايا والجداول", "https://edu.gcfglobal.org/en/excel/"],
+      ["الدوال والتصفية والرسوم", "https://www.microsoft.com/en-us/microsoft-365/learn"],
+      ["مشروع تحليلي وتدريب عملي", "https://www.freecodecamp.org/learn/data-analysis-with-python/"],
+      ["مراجعة الحلول والموضوعات المتقدمة", "https://skillsforall.com/"]
+    ] };
+  } else if (/(business|أعمال|إدارة|ريادة|قيادة|تجارة)/.test(text)) {
+    route = { title: "مسار تأسيس الأعمال والإدارة", steps: [
+      ["المحاسبة والاقتصاد الأساسي", "https://www.saylor.org/academies/business/"],
+      ["الإدارة والتخطيط والقيادة", "https://ocw.mit.edu/search/?q=management"],
+      ["دراسة حالة وتسعير وتنفيذ", "https://www.open.edu/openlearn/money-business"],
+      ["خطة عمل مشروحة ومراجعة بشرية", "https://www.khanacademy.org/college-careers-more"]
+    ] };
+  } else if (/(english|إنجليزي|انجليزي|لغة)/.test(text)) {
+    route = { title: "مسار تعلم الإنجليزية", steps: [
+      ["اختبار المستوى والمفردات الأساسية", "https://www.bbc.co.uk/learningenglish"],
+      ["قواعد واستماع وتحدث", "https://www.open.edu/openlearn/languages"],
+      ["قراءة علمية وتدوين المعرفة", "https://www.khanacademy.org/"],
+      ["محادثة ومشروع مكتوب خفيف", "https://www.bbc.co.uk/learningenglish"]
+    ] };
+  } else if (/(science|علوم|physics|فيزياء|math|رياضيات|biology|biology|أحياء|chemistry|كيمياء|data|بيانات|برمج|coding|computer)/.test(text)) {
+    route = { title: "مسار العلوم والمهارات التقنية", steps: [
+      ["تأسيس المفاهيم بمادة مفتوحة", "https://openstax.org/"],
+      ["دورة منظمة وتطبيقات قصيرة", "https://ocw.mit.edu/"],
+      ["مختبر أو مشروع عملي", "https://www.khanacademy.org/"],
+      ["التحقق بالمصادر والمراجع العلمية", "https://openalex.org/"]
+    ] };
+  }
+  return {
+    goal,
+    level,
+    title: route.title,
+    note: "اقتراح آلي لا يتضمن تشخيصًا أو اعتمادًا مهنيًا. الروابط إلى مصادرها الأصلية ويجب التحقق من شروط الوصول والحقوق.",
+    steps: route.steps.map(([title, url], index) => ({
+      order: index + 1,
+      title,
+      sourceUrl: url,
+      status: "available"
+    }))
+  };
+}
+
 async function handleApi(request, env, url) {
   if (url.pathname === "/api/search/arxiv") {
     if (request.method !== "GET") return error("Method not allowed.", 405);
@@ -228,6 +567,275 @@ async function handleApi(request, env, url) {
   if (request.method === "GET" && url.pathname === "/api/health") {
     await env.DB.prepare("SELECT 1 AS ok").first();
     return json({ ok: true, service: "learnfree-api", database: "connected" });
+  }
+  if (url.pathname === "/api/search/track" && request.method === "POST") {
+    let data;
+    try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+    const term = trim(data?.term).replace(/\s+/g, " ").slice(0, 160).toLocaleLowerCase();
+    const lang = ["ar","en","de","fr","es","it","tr","ur","hi","id","zh"].includes(trim(data?.lang)) ? trim(data.lang) : "ar";
+    if (term.length < 2) return error("Search term is too short.");
+    const useful = Math.max(0, Math.min(100, Number(data?.useful_results) || 0));
+    const freeLinks = Math.max(0, Math.min(100, Number(data?.free_links) || 0));
+    await env.DB.prepare(
+      "INSERT INTO popular_search_terms (term, lang, search_count, useful_results, free_links, last_searched_at, updated_at) VALUES (?, ?, 1, ?, ?, datetime('now'), datetime('now')) ON CONFLICT(term) DO UPDATE SET search_count = search_count + 1, useful_results = CASE WHEN excluded.useful_results > useful_results THEN excluded.useful_results ELSE useful_results END, free_links = CASE WHEN excluded.free_links > free_links THEN excluded.free_links ELSE free_links END, lang = excluded.lang, last_searched_at = datetime('now'), updated_at = datetime('now')"
+    ).bind(term, lang, useful, freeLinks).run();
+    return json({ saved: true, term });
+  }
+  if (url.pathname === "/api/search/popular" && request.method === "GET") {
+    const lang = ["ar","en","de","fr","es","it","tr","ur","hi","id","zh"].includes(trim(url.searchParams.get("lang"))) ? trim(url.searchParams.get("lang")) : "ar";
+    const { results } = await env.DB.prepare(
+      "SELECT term, search_count, useful_results, free_links FROM popular_search_terms WHERE lang = ? ORDER BY search_count DESC, useful_results DESC, updated_at DESC LIMIT 12"
+    ).bind(lang).all();
+    return json({ terms: results || [] });
+  }
+  if (url.pathname === "/api/learning/plan" && request.method === "POST") {
+    let data;
+    try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+    const goal = trim(data?.goal);
+    const level = trim(data?.level).toLowerCase();
+    if (goal.length < 3 || goal.length > 160) return error("Describe your goal in 3–160 characters.");
+    if (!["beginner", "intermediate", "advanced"].includes(level)) return error("Choose a valid learning level.");
+    if (abuseCheck(request, "learning-plan", 10)) return json(learningPlan(goal, level));
+    return error("Too many plan requests. Please wait before trying again.", 429);
+  }
+  if (url.pathname === "/api/learning/search" && request.method === "GET") {
+    const query = trim(url.searchParams.get("q")).slice(0,160);
+    const lang = ["ar","en","de","fr","es","it","tr","ur","hi","id","zh"].includes(trim(url.searchParams.get("lang"))) ? trim(url.searchParams.get("lang")) : "ar";
+    if (query.length < 2) return error("Learning search query must contain at least 2 characters.");
+    return json({ query, agent:"learning-source-matcher", mode:"guided", disclaimer:"Direct source searches only. LEARN FREE does not copy or certify course content.", matches:learningSourceMatches(query, lang) });
+  }
+  if (url.pathname === "/api/members/register" && request.method === "POST") {
+    let data;
+    try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+    const displayName = trim(data?.display_name);
+    const secret = trim(data?.secret);
+    const language = ["ar","en","de","fr","es","it","tr","ur","hi","id","zh"].includes(trim(data?.language)) ? trim(data.language) : "ar";
+    if (displayName.length < 2 || displayName.length > 48) return error("Display name must be between 2 and 48 characters.");
+    if (secret.length < 8 || secret.length > 128) return error("Passphrase must be between 8 and 128 characters.");
+    const secretHash = await sha256Text(secret);
+    const existing = await env.DB.prepare("SELECT id FROM member_profiles WHERE lower(display_name) = lower(?)").bind(displayName).first();
+    if (existing) return error("This display name is already registered.", 409);
+    const memberId = crypto.randomUUID();
+    await env.DB.prepare(
+      "INSERT INTO member_profiles (id, display_name, language, secret_hash) VALUES (?, ?, ?, ?)"
+    ).bind(memberId, displayName, language, secretHash).run();
+    const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
+    const token = [...tokenBytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
+    const sessionId = await sha256Text(token);
+    await env.DB.prepare(
+      "INSERT INTO member_sessions (id, member_id, expires_at) VALUES (?, ?, datetime('now', '+30 days'))"
+    ).bind(sessionId, memberId).run();
+    return json({ token, member: { id: memberId, display_name: displayName, language } });
+  }
+  if (url.pathname === "/api/members/login" && request.method === "POST") {
+    let data;
+    try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+    const displayName = trim(data?.display_name);
+    const secret = trim(data?.secret);
+    if (!displayName || !secret) return error("Display name and passphrase are required.");
+    const secretHash = await sha256Text(secret);
+    const member = await env.DB.prepare(
+      "SELECT id, display_name, language FROM member_profiles WHERE lower(display_name) = lower(?) AND secret_hash = ?"
+    ).bind(displayName, secretHash).first();
+    if (!member) return error("Invalid display name or passphrase.", 401);
+    const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
+    const token = [...tokenBytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
+    const sessionId = await sha256Text(token);
+    await env.DB.prepare(
+      "INSERT INTO member_sessions (id, member_id, expires_at) VALUES (?, ?, datetime('now', '+30 days'))"
+    ).bind(sessionId, member.id).run();
+    return json({ token, member });
+  }
+  if (url.pathname === "/api/members/me" && request.method === "GET") {
+    const member = await requireMember(request, env);
+    if (!member) return error("Sign in required.", 401);
+    const progress = await env.DB.prepare(
+      "SELECT goal, level, completed_steps, updated_at FROM learning_progress WHERE member_id = ?"
+    ).bind(member.member_id).first();
+    return json({ member: { id: member.member_id, display_name: member.display_name, language: member.language }, progress: progress || null });
+  }
+  if (url.pathname === "/api/members/progress" && ["GET","POST"].includes(request.method)) {
+    const member = await requireMember(request, env);
+    if (!member) return error("Sign in required.", 401);
+    if (request.method === "GET") {
+      const progress = await env.DB.prepare(
+        "SELECT goal, level, completed_steps, updated_at FROM learning_progress WHERE member_id = ?"
+      ).bind(member.member_id).first();
+      return json({ progress: progress || { goal: "", level: "beginner", completed_steps: "[]" } });
+    }
+    let data;
+    try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+    const goal = trim(data?.goal).slice(0, 160);
+    const level = ["beginner","intermediate","advanced"].includes(trim(data?.level)) ? trim(data.level) : "beginner";
+    let completed = [];
+    if (Array.isArray(data?.completed_steps)) completed = data.completed_steps.slice(0, 50).map(step => trim(String(step)).slice(0, 160));
+    await env.DB.prepare(
+      "INSERT INTO learning_progress (member_id, goal, level, completed_steps, updated_at) VALUES (?, ?, ?, ?, datetime('now')) ON CONFLICT(member_id) DO UPDATE SET goal = excluded.goal, level = excluded.level, completed_steps = excluded.completed_steps, updated_at = excluded.updated_at"
+    ).bind(member.member_id, goal, level, JSON.stringify(completed)).run();
+    await env.DB.prepare(
+      "UPDATE member_profiles SET goal = ?, level = ?, updated_at = datetime('now') WHERE id = ?"
+    ).bind(goal, level, member.member_id).run();
+    return json({ saved: true, progress: { goal, level, completed_steps: JSON.stringify(completed) } });
+  }
+  if (url.pathname === "/api/agents/marketing" && request.method === "GET") {
+    const [sourceCount, scholarCount, institutionCount, recentRuns] = await Promise.all([
+      env.DB.prepare("SELECT count(*) AS count FROM sources").first(),
+      env.DB.prepare("SELECT count(*) AS count FROM scholars").first(),
+      env.DB.prepare("SELECT count(*) AS count FROM universities").first(),
+      env.DB.prepare("SELECT id, status, verdict, created_at FROM agent_runs ORDER BY created_at DESC LIMIT 10").all()
+    ]);
+    return json({
+      role: "marketing-coordinator",
+      mode: "guided",
+      headline: "LEARN FREE — بوابة المعرفة والمصادر العلمية المجانية",
+      channels: ["organic-search", "open-source-community", "learning-communities"],
+      sourceCounts: {
+        sources: sourceCount?.count || 0,
+        scholars: scholarCount?.count || 0,
+        institutions: institutionCount?.count || 0
+      },
+      actions: [
+        "Keep OpenGraph and search metadata in sync.",
+        "Publish source-attributed highlights only.",
+        "Invite universities and libraries to verify their official catalog links.",
+        "Do not claim endorsements or certifications."
+      ],
+      recentRuns: recentRuns.results || []
+    });
+  }
+  if (url.pathname === "/api/catalog/works" && request.method === "GET") {
+    const scholarId = trim(url.searchParams.get("scholar")).slice(0, 100);
+    let query = "SELECT id, scholar_id, openalex_id, title, doi, source_url, publication_year, work_type, venue, citations_count, is_oa FROM catalog_works WHERE status = 'approved'";
+    const values = [];
+    if (scholarId) {
+      query += " AND scholar_id = ?";
+      values.push(scholarId);
+    }
+    query += " ORDER BY publication_year DESC, citations_count DESC LIMIT 100";
+    const works = values.length
+      ? await env.DB.prepare(query).bind(...values).all()
+      : await env.DB.prepare(query).all();
+    return json({ works: works.results || [] });
+  }
+  if (url.pathname === "/api/catalog/achievements" && request.method === "GET") {
+    const scholarId = trim(url.searchParams.get("scholar")).slice(0, 100);
+    const sourceQuery = scholarId
+      ? "SELECT id, scholar_id, title, title_ar, year, kind, description, source_url, source, featured FROM achievements WHERE scholar_id = ? ORDER BY year DESC LIMIT 100"
+      : "SELECT id, scholar_id, title, title_ar, year, kind, description, source_url, source, featured FROM achievements ORDER BY year DESC LIMIT 100";
+    const achievements = scholarId
+      ? await env.DB.prepare(sourceQuery).bind(scholarId).all()
+      : await env.DB.prepare(sourceQuery).all();
+    const candidates = await env.DB.prepare(
+      "SELECT id, scholar_id, title, title_ar, year, kind, description, source_url, source, status FROM catalog_achievement_candidates WHERE status = 'pending' ORDER BY created_at DESC LIMIT 100"
+    ).all();
+    return json({
+      achievements: achievements.results || [],
+      pendingAchievements: candidates.results || [],
+      note: "Only source-attributed achievements are public. Candidate achievements remain pending until human-reviewed."
+    });
+  }
+  if (url.pathname === "/api/catalog/coverage" && request.method === "GET") {
+    const [universities, scholars, sources, catalogLinks, syncState, works, pendingWorks, achievements, pendingAchievements] = await Promise.all([
+      env.DB.prepare("SELECT count(*) AS count FROM universities").first(),
+      env.DB.prepare("SELECT count(*) AS count FROM scholars").first(),
+      env.DB.prepare("SELECT count(*) AS count FROM sources").first(),
+      env.DB.prepare("SELECT count(*) AS count FROM university_catalog_links").first(),
+      env.DB.prepare("SELECT source, cursor, page_count, record_count, last_synced_at, last_error FROM catalog_sync_state").all(),
+      env.DB.prepare("SELECT count(*) AS count FROM catalog_works WHERE status = 'approved'").first(),
+      env.DB.prepare("SELECT count(*) AS count FROM catalog_works WHERE status = 'pending'").first(),
+      env.DB.prepare("SELECT count(*) AS count FROM achievements").first(),
+      env.DB.prepare("SELECT count(*) AS count FROM catalog_achievement_candidates WHERE status = 'pending'").first()
+    ]);
+    return json({
+      scope: "source-indexed catalog",
+      universities: universities?.count || 0,
+      scholars: scholars?.count || 0,
+      sources: sources?.count || 0,
+      officialCatalogLinks: catalogLinks?.count || 0,
+      approvedWorks: works?.count || 0,
+      pendingWorks: pendingWorks?.count || 0,
+      achievements: achievements?.count || 0,
+      pendingAchievements: pendingAchievements?.count || 0,
+      limits: "Institution hierarchies and protected full text are not copied unless an official free source and rights are verified.",
+      sync: syncState.results || []
+    });
+  }
+  if (url.pathname === "/api/agents/highlights" && request.method === "GET") {
+    const country = trim(url.searchParams.get("country")).slice(0, 80);
+    const institution = trim(url.searchParams.get("institution")).slice(0, 120);
+    const countryAliases = {
+      EG:["EG","Egypt","مصر"], SA:["SA","Saudi Arabia","السعودية"], AE:["AE","United Arab Emirates","الإمارات"],
+      IQ:["IQ","Iraq","العراق"], MA:["MA","Morocco","المغرب"], TN:["TN","Tunisia","تونس"], DZ:["DZ","Algeria","الجزائر"],
+      JO:["JO","Jordan","الأردن"], US:["US","United States","USA"], GB:["GB","United Kingdom","UK"],
+      FR:["FR","France"], DE:["DE","Germany"], IT:["IT","Italy"], ES:["ES","Spain"], TR:["TR","Türkiye","Turkey"],
+      IN:["IN","India"], CN:["CN","China"], JP:["JP","Japan"], BR:["BR","Brazil"], AU:["AU","Australia"]
+    };
+    let scholarQuery = "SELECT id, name, name_ar, field, country, works_count, citations_count, openalex_id FROM scholars";
+    const scholarValues = [];
+    if (country) {
+      const aliases = countryAliases[country] || [country];
+      scholarQuery += " WHERE " + aliases.map(() => "lower(country) = lower(?)").join(" OR ");
+      scholarValues.push(...aliases);
+    }
+    scholarQuery += " ORDER BY CASE WHEN featured = 1 THEN 0 ELSE 1 END, citations_count DESC, works_count DESC";
+    let institutionQuery = "SELECT id, name, name_ar, country, city, website, openalex_id FROM universities";
+    const institutionValues = [];
+    if (institution) {
+      institutionQuery += " WHERE lower(name) LIKE lower(?) OR lower(name_ar) LIKE lower(?)";
+      institutionValues.push(`%${institution}%`, `%${institution}%`);
+    }
+    institutionQuery += " ORDER BY updated_at DESC";
+    const [scholars, institutions, sources] = await Promise.all([
+      scholarValues.length ? env.DB.prepare(scholarQuery).bind(...scholarValues).all() : env.DB.prepare(scholarQuery).all(),
+      institutionValues.length ? env.DB.prepare(institutionQuery).bind(...institutionValues).all() : env.DB.prepare(institutionQuery).all(),
+      env.DB.prepare("SELECT id, name, name_ar, url, kind, description, description_ar FROM sources ORDER BY kind, name").all()
+    ]);
+    return json({
+      updatedAt: new Date().toISOString(),
+      filters: { country: country || null, institution: institution || null },
+      scholars: scholars.results || [],
+      institutions: institutions.results || [],
+      sources: sources.results || []
+    });
+  }
+  if (url.pathname === "/api/admin/agents/status" && request.method === "GET") {
+    if (!isModerator(request, env)) return error("Moderator authorization required.", 401);
+    const [lastRun, pending, rooms] = await Promise.all([
+      env.DB.prepare("SELECT id, agent, status, verdict, detail_json, duration_ms, created_at FROM agent_runs ORDER BY created_at DESC LIMIT 1").first(),
+      env.DB.prepare("SELECT count(*) AS count FROM scout_candidates WHERE status = 'pending'").first(),
+      env.DB.prepare("SELECT count(*) AS count FROM rooms").first()
+    ]);
+    return json({
+      lastRun: lastRun || null,
+      pendingCandidates: pending?.count || 0,
+      rooms: rooms?.count || 0
+    });
+  }
+  if (url.pathname === "/api/admin/agents/run" && request.method === "POST") {
+    if (!isModerator(request, env)) return error("Moderator authorization required.", 401);
+    return json(await runAgentCycle(env));
+  }
+  const universityCatalogMatch = url.pathname.match(/^\/api\/universities\/([^/]+)\/catalog$/);
+  if (universityCatalogMatch && request.method === "GET") {
+    const universityId = decodeURIComponent(universityCatalogMatch[1]);
+    const university = await env.DB.prepare(
+      "SELECT id, name, name_ar, country, city, website, openalex_id, description FROM universities WHERE id = ?"
+    ).bind(universityId).first();
+    if (!university) return error("University not found.", 404);
+    const [links, content] = await Promise.all([
+      env.DB.prepare(
+        "SELECT url, label, kind, source, verified, updated_at FROM university_catalog_links WHERE university_id = ? ORDER BY kind, label"
+      ).bind(universityId).all(),
+      env.DB.prepare(
+        "SELECT id, title, title_ar, kind, url, author, license, access_tier, free_access_confirmed FROM university_content WHERE university_id = ? ORDER BY kind, title LIMIT 500"
+      ).bind(universityId).all()
+    ]);
+    return json({
+      university,
+      links: links.results || [],
+      content: content.results || [],
+      note: "Content links are provider-hosted; LEARN FREE does not copy protected full text."
+    });
   }
   if (request.method === "GET" && url.pathname === "/api/rooms") {
     const { results } = await env.DB.prepare(
@@ -451,7 +1059,8 @@ async function handleApi(request, env, url) {
 
 const STATIC_PATHS = new Set([
   "/", "/index.html", "/app.js", "/community.js", "/styles.css",
-  "/manifest.webmanifest", "/learnfree-icon.svg", "/service-worker.js"
+  "/manifest.webmanifest", "/learnfree-icon.svg", "/service-worker.js",
+  "/robots.txt", "/sitemap.xml"
 ]);
 
 export default {
@@ -474,7 +1083,12 @@ export default {
       console.error("LEARN FREE API request failed.", cause);
       return error("Service temporarily unavailable.", 500);
     }
+  },
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(runAgentCycle(env, { scheduled: true }).catch(cause => {
+      console.error("LEARN FREE scheduled discovery failed.", cause);
+    }));
   }
 };
 
-export { agentReport, cleanResourceSubmission, cleanSubmission, resourceAgentReport };
+export { agentReport, cleanResourceSubmission, cleanSubmission, learningSourceMatches, resourceAgentReport, runAgentCycle };

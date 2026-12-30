@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#030303"><meta name="description" content="بوابة مجانية للبحث العلمي والكتب والمقررات والبيانات والتراث والثقافة.">
+<meta property="og:title" content="LEARN FREE — بوابة المعرفة العالمية"><meta property="og:description" content="بحث علمي ومصادر تعليمية مجانية ومؤسسات وكتب وأبحاث ومساعد تعلم بالمصادر الأصلية."><meta property="og:type" content="website"><meta property="og:url" content="https://learnfree.rslnft6.workers.dev/"><meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./learnfree-icon.svg">
 <title>تعلّم مجانًا — بوابة المعرفة المفتوحة</title><link rel="stylesheet" href="./styles.css">
 </head>
@@ -11,20 +12,38 @@
 <nav id="nav"><a href="#discover" data-i="discover">Discover</a><a href="#fields" data-i="fields">Fields</a><a href="#library" data-i="library">Open library</a><a href="#rooms" data-i="rooms">Rooms</a><a href="#about" data-i="about">About</a></nav>
 <div class="top-actions"><a class="button outline assistant-link" href="./dist/assistant.html" data-i="assistantNav">مساعد محلي</a><button id="lang" class="button ghost" type="button">العربية</button><a class="button outline" href="https://github.com/rslnft6/learnfree" target="_blank" rel="noopener">GitHub ↗</a></div></header>
 <main id="home">
-<div class="honor-strip" aria-label="علماء ساهموا في المعرفة">
-  <div class="honor-strip-track">
-    <span>المجّد للعالِم العربي ابن الهيثم — اكتشافات البصريات والرياضيات</span>
-    <span>مجدي يعقوب — مصر — جراحة القلب والعلوم الطبية</span>
-    <span>نجيب محفوظ — مصر — الأدب والفكر الإنساني</span>
-    <span>الشيخ محمد متولي الشعراوي — مصر — علوم التفسير والخطاب</span>
-    <span>Albert Einstein — United States — Physics and relativity</span>
-    <span>Pythagore — France / Hellas — Mathematics and geometry</span>
-    <span>Marie Curie — Polska / France — Radioactivity and physics</span>
-    <span>Leonardo da Vinci — Italia — Art, engineering and natural science</span>
-    <span>محمد بن موسى الخوارزمي — العربيّة — علم الخوارزميات والجبر</span>
-    <span>مبرمجون ومراجعون ومتطوعون LEARN FREE — تقدير وشكر من المنصة</span>
+<section id="free-learning-discovery" class="free-learning-discovery" aria-labelledby="free-learning-title">
+  <div class="free-learning-copy">
+    <span class="eyebrow" data-i="smartLearningEyebrow">اكتشف تعلمًا مجانيًا</span>
+    <h1 id="free-learning-title" data-i="smartLearningTitle">ماذا تريد أن تتعلم؟</h1>
+    <p data-i="smartLearningLead">اكتب هدفك، وسنقترح لك الدروس والفيديوهات والمسار الأسهل للبدء.</p>
   </div>
+  <form id="smart-learning-form" class="smart-learning-form" autocomplete="off">
+    <label for="smart-learning-query" class="sr" data-i="smartLearningSearchLabel">موضوع التعلم</label>
+    <div class="smart-learning-input">
+      <input id="smart-learning-query" maxlength="160" placeholder="مثال: تعلم البرمجة للمبتدئين أو الفيزياء بالفيديو">
+      <button class="button primary" type="submit" data-i="smartLearningSubmit">اعثر على مسار مجاني</button>
+    </div>
+    <div class="smart-learning-options">
+      <label><span data-i="smartLearningLevel">مستوى البداية</span><select id="smart-learning-level"><option value="beginner" data-i="coachBeginner">مبتدئ</option><option value="intermediate" data-i="coachIntermediate">متوسط</option><option value="advanced" data-i="coachAdvanced">متقدم</option></select></label>
+      <div class="smart-learning-chips" aria-label="اقتراحات سريعة">
+        <button type="button" data-learning-query="تعلم البرمجة للمبتدئين">برمجة للمبتدئين</button>
+        <button type="button" data-learning-query="تعلم الفيزياء بالفيديو">فيزياء بالفيديو</button>
+        <button type="button" data-learning-query="تعلم Excel خطوة بخطوة">Excel خطوة بخطوة</button>
+        <button type="button" data-learning-query="تعلم اللغة الإنجليزية للمبتدئين">الإنجليزية للمبتدئين</button>
+      </div>
+    </div>
+  </form>
+  <div id="smart-learning-status" class="smart-learning-status" role="status" aria-live="polite"></div>
+  <div id="smart-learning-suggestions" class="smart-learning-suggestions"></div>
+</section>
+<div class="honor-strip" aria-label="علماء ساهموا في المعرفة">
+  <div class="honor-strip-heading"><b data-i="honorStripTitle">شريط المعرفة المباشر</b><span id="honor-strip-status" data-i="honorStripStatus">يُحدّث تلقائيًا كل 5 دقائق</span></div>
+  <div class="honor-strip-track">
+  </div>
+  <div class="honor-filter"><label><span data-i="honorCountry">الدولة</span><select id="honor-country"><option value="" data-i="honorAllCountries">كل الدول</option><option value="EG">مصر</option><option value="SA">السعودية</option><option value="AE">الإمارات</option><option value="IQ">العراق</option><option value="MA">المغرب</option><option value="TN">تونس</option><option value="DZ">الجزائر</option><option value="JO">الأردن</option><option value="US">United States</option><option value="GB">United Kingdom</option><option value="FR">France</option><option value="DE">Germany</option><option value="IT">Italy</option><option value="ES">Spain</option><option value="TR">Türkiye</option><option value="IN">India</option><option value="CN">China</option><option value="JP">Japan</option><option value="BR">Brazil</option><option value="AU">Australia</option></select></label><label><span data-i="honorInstitution">الجامعة أو المعهد</span><input id="honor-institution" maxlength="120" placeholder="University of..."></label><button id="honor-filter-button" class="button outline" type="button" data-i="honorFilter">عرض الشريط حسب الاختيار</button></div>
 </div>
+  <section id="member-access" class="section wrap"><div class="section-head"><div><div class="eyebrow" data-i="memberEyebrow">MEMBER LEARNING SPACE</div><h2 data-i="memberTitle">دخول المساحات التعليمية وحفظ التقدم</h2><p data-i="memberLead">إنشاء حساب اختياري لا يطلب بريدًا إلكترونيًا ويستخدم اسمًا ظاهرًا وعبارة دخول. تحفظ الخطة والتقدم فقط.</p></div></div><form id="member-register-form" class="member-form"><label><span data-i="memberName">الاسم الظاهر</span><input name="display_name" minlength="2" maxlength="48" required autocomplete="nickname"></label><label><span data-i="memberSecret">عبارة الدخول</span><input name="secret" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></label><button class="button outline" type="submit" data-i="memberRegister">إنشاء حساب وحفظ التقدم</button><span id="member-status" role="status"></span></form><form id="member-login-form" class="member-form"><label><span data-i="memberName">الاسم الظاهر</span><input name="display_name" minlength="2" maxlength="48" required autocomplete="nickname"></label><label><span data-i="memberSecret">عبارة الدخول</span><input name="secret" type="password" required autocomplete="current-password"></label><button class="button outline" type="submit" data-i="memberLogin">دخول</button></form></section>
 <section class="hero wrap"><div class="eyebrow" data-i="eyebrow">A WORLD OF KNOWLEDGE. OPEN TO EVERYONE.</div>
 <h1 data-i="headline">Learn anything.<br><em>Explore everything.</em></h1><p class="lead" data-i="lead">One free gateway to research, books, courses, data, scholars and cultural heritage — connected to original sources around the world.</p>
 <form id="search-form" class="search"><label class="sr" for="query">Search knowledge</label><input id="query" required autocomplete="off" placeholder="Search a question, topic, author, DOI, book or institution…"><button class="button primary" type="submit" data-i="search">Search knowledge</button></form>
@@ -32,9 +51,11 @@
 <label><span data-i="from">Year from</span><input id="year" type="number" min="1800" max="2100" placeholder="e.g. 2020"></label>
 <label class="check"><input id="open-only" type="checkbox" checked disabled><span data-i="openOnly">Only records marked open access</span></label></div>
 <div id="status" class="status" role="status" aria-live="polite">Search across connected scholarly and knowledge sources.</div></section>
+<aside id="popular-searches" class="popular-searches" aria-label="Popular scientific searches"></aside>
 <section id="discover" class="wrap section"><div class="section-head"><div><div class="eyebrow" data-i="discoverEyebrow">DISCOVERY ENGINE</div><h2 data-i="results">Search results</h2><p data-i="resultsLead">Search across independent scholarly indexes and knowledge catalogs.</p></div><button id="export-saved" class="button outline" type="button" data-i="export">Export saved IDs</button></div><div id="results" class="results"><div class="empty" data-i="emptyStart">Enter a topic above to begin exploring.</div></div></section>
 <section id="fields" class="section soft"><div class="wrap"><div class="section-head"><div><div class="eyebrow" data-i="exploreEyebrow">EXPLORE KNOWLEDGE</div><h2 data-i="fieldsTitle">Explore by field</h2><p data-i="fieldsLead">Start with a discipline, then follow its connections to research, learning and real-world data.</p></div></div><div id="field-grid" class="field-grid"></div></div></section>
 <section id="library" class="section wrap"><div class="section-head"><div><div class="eyebrow" data-i="libraryEyebrow">OPEN RESOURCES</div><h2 data-i="libraryTitle">A curated open library</h2><p data-i="libraryLead">A starting map of trusted providers. Check each provider's access and reuse terms.</p></div></div><div id="resource-grid" class="resource-grid"></div><section class="learning-paths-section"><h3 data-i="freePathsTitle">Free learning pathways</h3><p data-i="freePathsLead">Guided routes made only from freely accessible learning materials and original source links.</p><div id="free-learning-paths" class="alternative-grid"></div></section></section>
+<section id="coach" class="section soft"><div class="wrap coach-grid"><div><div class="eyebrow" data-i="coachEyebrow">PERSONAL LEARNING COACH</div><h2 data-i="coachTitle">خطة وصولك إلى هدفك</h2><p data-i="coachLead">اختر هدفًا ومستوى، وسينظم لك الوكيل مسارًا مجانيًا من مصادر أصلية.</p></div><form id="learning-plan-form" class="coach-form"><label><span data-i="coachGoal">ما الهدف الذي تريد الوصول إليه؟</span><input name="goal" required minlength="3" maxlength="160" placeholder="مثال: إتقان Excel، تعلم البرمجة، تحسين الإدارة"></label><label><span data-i="coachLevel">مستوى البداية</span><select name="level"><option value="beginner" data-i="coachBeginner">مبتدئ</option><option value="intermediate" data-i="coachIntermediate">متوسط</option><option value="advanced" data-i="coachAdvanced">متقدم</option></select></label><button class="button primary" type="submit" data-i="coachSubmit">إنشاء مسار التعلم</button><span id="learning-plan-status" role="status"></span></form></div><div id="learning-plan-result" class="coach-result" hidden></div></section>
 <section id="rooms" class="section soft"><div class="wrap"><div class="section-head"><div><div class="eyebrow">LEARN TOGETHER</div><h2>Research discussion rooms</h2><p>Discuss methods, ask questions, and share source-linked knowledge. Messages are public and should never contain private information.</p></div></div><div class="community-grid"><section class="community-panel"><h3>Open rooms</h3><div id="room-list" class="room-list"><p>Connecting to the shared rooms service…</p></div></section><section class="community-panel"><h3 id="active-room-title">Choose a room</h3><div id="room-messages" class="room-messages" aria-live="polite"></div><form id="message-form" class="community-form"><label>Display name<input name="author" maxlength="48" required autocomplete="nickname"></label><label>Your message<textarea name="body" rows="3" maxlength="2000" required></textarea></label><button class="button primary" type="submit">Send message</button><span id="message-status" role="status"></span></form></section></div></div></section>
 <section id="contributors" class="section wrap">
   <div class="section-head"><div>
@@ -81,7 +102,7 @@
 <section id="directory" class="section wrap">
 <div class="section-head"><div><div class="eyebrow" data-i="directoryEyebrow">KNOWLEDGE DIRECTORY</div><h2 data-i="directoryTitle">Browse scholars, universities, and libraries</h2><p data-i="directoryLead">Search researcher profiles and institutions by name or field, or browse trusted library catalogs.</p></div></div>
 <form id="directory-form" class="directory-controls">
-<label><span data-i="directoryKind">Directory</span><select id="directory-kind"><option value="scientists">Scientists and researchers</option><option value="universities">Universities and institutes</option><option value="libraries">Libraries and collections</option></select></label>
+<label><span data-i="directoryKind">Directory</span><select id="directory-kind"><option value="scientists">Scientists, researchers, and academics</option><option value="universities">Universities and institutes</option><option value="libraries">Libraries and collections</option></select></label>
 <label><span data-i="directoryField">Scientific field</span><select id="directory-field"><option value="all">All fields</option></select></label>
 <label class="directory-query"><span data-i="directoryQuery">Name, subject, or keyword</span><input id="directory-query" autocomplete="off" placeholder="e.g. Ibn al-Haytham, astronomy, Cairo"></label>
 <label id="directory-affiliation-wrap" class="directory-affiliation"><span data-i="directoryInstitution">At this university or institute (optional)</span><input id="directory-institution" autocomplete="organization" placeholder="e.g. Cairo University"></label>
