@@ -12,18 +12,34 @@
 <nav id="nav"><a href="#discover" data-i="discover">Discover</a><a href="#fields" data-i="fields">Fields</a><a href="#library" data-i="library">Open library</a><a href="#rooms" data-i="rooms">Rooms</a><a href="#about" data-i="about">About</a></nav>
 <div class="top-actions"><a class="button outline assistant-link" href="./dist/assistant.html" data-i="assistantNav">مساعد محلي</a><button id="lang" class="button ghost" type="button">العربية</button><a class="button outline" href="https://github.com/rslnft6/learnfree" target="_blank" rel="noopener">GitHub ↗</a></div></header>
 <main id="home">
+<section id="free-learning-discovery" class="free-learning-discovery" aria-labelledby="free-learning-title">
+  <div class="free-learning-copy">
+    <span class="eyebrow" data-i="smartLearningEyebrow">اكتشف تعلمًا مجانيًا</span>
+    <h1 id="free-learning-title" data-i="smartLearningTitle">ماذا تريد أن تتعلم؟</h1>
+    <p data-i="smartLearningLead">اكتب هدفك، وسنقترح لك الدروس والفيديوهات والمسار الأسهل للبدء.</p>
+  </div>
+  <form id="smart-learning-form" class="smart-learning-form" autocomplete="off">
+    <label for="smart-learning-query" class="sr" data-i="smartLearningSearchLabel">موضوع التعلم</label>
+    <div class="smart-learning-input">
+      <input id="smart-learning-query" maxlength="160" placeholder="مثال: تعلم البرمجة للمبتدئين أو الفيزياء بالفيديو">
+      <button class="button primary" type="submit" data-i="smartLearningSubmit">اعثر على مسار مجاني</button>
+    </div>
+    <div class="smart-learning-options">
+      <label><span data-i="smartLearningLevel">مستوى البداية</span><select id="smart-learning-level"><option value="beginner" data-i="coachBeginner">مبتدئ</option><option value="intermediate" data-i="coachIntermediate">متوسط</option><option value="advanced" data-i="coachAdvanced">متقدم</option></select></label>
+      <div class="smart-learning-chips" aria-label="اقتراحات سريعة">
+        <button type="button" data-learning-query="تعلم البرمجة للمبتدئين">برمجة للمبتدئين</button>
+        <button type="button" data-learning-query="تعلم الفيزياء بالفيديو">فيزياء بالفيديو</button>
+        <button type="button" data-learning-query="تعلم Excel خطوة بخطوة">Excel خطوة بخطوة</button>
+        <button type="button" data-learning-query="تعلم اللغة الإنجليزية للمبتدئين">الإنجليزية للمبتدئين</button>
+      </div>
+    </div>
+  </form>
+  <div id="smart-learning-status" class="smart-learning-status" role="status" aria-live="polite"></div>
+  <div id="smart-learning-suggestions" class="smart-learning-suggestions"></div>
+</section>
 <div class="honor-strip" aria-label="علماء ساهموا في المعرفة">
+  <div class="honor-strip-heading"><b data-i="honorStripTitle">شريط المعرفة المباشر</b><span id="honor-strip-status" data-i="honorStripStatus">يُحدّث تلقائيًا كل 5 دقائق</span></div>
   <div class="honor-strip-track">
-    <span>المجّد للعالِم العربي ابن الهيثم — اكتشافات البصريات والرياضيات</span>
-    <span>مجدي يعقوب — مصر — جراحة القلب والعلوم الطبية</span>
-    <span>نجيب محفوظ — مصر — الأدب والفكر الإنساني</span>
-    <span>الشيخ محمد متولي الشعراوي — مصر — علوم التفسير والخطاب</span>
-    <span>Albert Einstein — United States — Physics and relativity</span>
-    <span>Pythagore — France / Hellas — Mathematics and geometry</span>
-    <span>Marie Curie — Polska / France — Radioactivity and physics</span>
-    <span>Leonardo da Vinci — Italia — Art, engineering and natural science</span>
-    <span>محمد بن موسى الخوارزمي — العربيّة — علم الخوارزميات والجبر</span>
-    <span>مبرمجون ومراجعون ومتطوعون LEARN FREE — تقدير وشكر من المنصة</span>
   </div>
   <div class="honor-filter"><label><span data-i="honorCountry">الدولة</span><select id="honor-country"><option value="" data-i="honorAllCountries">كل الدول</option><option value="EG">مصر</option><option value="SA">السعودية</option><option value="AE">الإمارات</option><option value="IQ">العراق</option><option value="MA">المغرب</option><option value="TN">تونس</option><option value="DZ">الجزائر</option><option value="JO">الأردن</option><option value="US">United States</option><option value="GB">United Kingdom</option><option value="FR">France</option><option value="DE">Germany</option><option value="IT">Italy</option><option value="ES">Spain</option><option value="TR">Türkiye</option><option value="IN">India</option><option value="CN">China</option><option value="JP">Japan</option><option value="BR">Brazil</option><option value="AU">Australia</option></select></label><label><span data-i="honorInstitution">الجامعة أو المعهد</span><input id="honor-institution" maxlength="120" placeholder="University of..."></label><button id="honor-filter-button" class="button outline" type="button" data-i="honorFilter">عرض الشريط حسب الاختيار</button></div>
 </div>
@@ -86,7 +102,7 @@
 <section id="directory" class="section wrap">
 <div class="section-head"><div><div class="eyebrow" data-i="directoryEyebrow">KNOWLEDGE DIRECTORY</div><h2 data-i="directoryTitle">Browse scholars, universities, and libraries</h2><p data-i="directoryLead">Search researcher profiles and institutions by name or field, or browse trusted library catalogs.</p></div></div>
 <form id="directory-form" class="directory-controls">
-<label><span data-i="directoryKind">Directory</span><select id="directory-kind"><option value="scientists">Scientists and researchers</option><option value="universities">Universities and institutes</option><option value="libraries">Libraries and collections</option></select></label>
+<label><span data-i="directoryKind">Directory</span><select id="directory-kind"><option value="scientists">Scientists, researchers, and academics</option><option value="universities">Universities and institutes</option><option value="libraries">Libraries and collections</option></select></label>
 <label><span data-i="directoryField">Scientific field</span><select id="directory-field"><option value="all">All fields</option></select></label>
 <label class="directory-query"><span data-i="directoryQuery">Name, subject, or keyword</span><input id="directory-query" autocomplete="off" placeholder="e.g. Ibn al-Haytham, astronomy, Cairo"></label>
 <label id="directory-affiliation-wrap" class="directory-affiliation"><span data-i="directoryInstitution">At this university or institute (optional)</span><input id="directory-institution" autocomplete="organization" placeholder="e.g. Cairo University"></label>

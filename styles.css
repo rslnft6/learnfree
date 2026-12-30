@@ -47,7 +47,26 @@ input,select,textarea{background:#080808}
 .alternative-card>small{color:var(--gold);font-size:11px}
 .alternative-links{display:flex;flex-wrap:wrap;gap:7px 12px;margin-top:8px;font-size:12px}
 @media(max-width:560px){.alternative-grid{grid-template-columns:1fr}}
+.free-learning-discovery{width:min(1160px,calc(100% - 36px));margin:24px auto 16px;padding:22px;border:1px solid #b7e6ef33;border-radius:18px;background:linear-gradient(135deg,#10171a,#081012);box-shadow:0 18px 50px #0005}
+.free-learning-copy h1{margin:6px 0 6px;font-size:clamp(28px,4vw,44px);line-height:1.05}
+.free-learning-copy p{margin:0;color:var(--muted)}
+.smart-learning-form{margin-top:16px}
+.smart-learning-input{display:grid;grid-template-columns:minmax(220px,1fr) auto;gap:10px}
+.smart-learning-input input{min-height:48px}
+.smart-learning-options{display:flex;justify-content:space-between;align-items:end;gap:12px;margin-top:10px}
+.smart-learning-options label{display:grid;gap:5px;color:var(--muted);font-size:12px}
+.smart-learning-options select{min-width:150px}
+.smart-learning-chips{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}
+.smart-learning-chips button{border:1px solid var(--line);border-radius:999px;padding:7px 10px;background:#ffffff08;color:var(--text);cursor:pointer}
+.smart-learning-chips button:hover{border-color:var(--gold)}
+.smart-learning-status{min-height:20px;margin-top:10px;color:var(--muted);font-size:12px}
+.smart-learning-suggestions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.smart-learning-card{display:grid;gap:6px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:12px;background:#ffffff07;text-decoration:none}
+.smart-learning-card b{color:var(--text)}
+.smart-learning-card span{color:var(--muted);font-size:12px}
+.smart-learning-card small{color:var(--gold)}
 .honor-strip{overflow:hidden;border-block:1px solid #ffffff12;background:#080808;color:#dce7ed}
+.honor-strip-heading{display:flex;justify-content:center;gap:12px;padding:8px 18px 0;font-size:12px}.honor-strip-heading span{color:var(--muted)}
 .honor-strip-track{display:flex;width:max-content;gap:36px;padding:10px 0;animation:honor-scroll 38s linear infinite}
 .honor-strip-track span{white-space:nowrap;font-size:12px;font-weight:750;letter-spacing:.01em}
 .honor-strip-track span::after{content:"◆";margin-inline-start:36px;color:var(--gold)}
@@ -68,4 +87,6 @@ input,select,textarea{background:#080808}
 @media(max-width:850px){.role-grid,.ai-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.role-grid,.ai-grid{grid-template-columns:1fr}}
 body{font-family:Inter,system-ui,-apple-system,"Segoe UI","Noto Sans Arabic","Noto Sans Urdu","Noto Kufi Arabic","Noto Sans Devanagari","Noto Sans CJK SC","Microsoft JhengHei",Arial,sans-serif}
+@media(max-width:850px){.smart-learning-suggestions{grid-template-columns:repeat(2,minmax(0,1fr))}.smart-learning-options{align-items:start}.smart-learning-chips{justify-content:flex-start}}
+@media(max-width:560px){.free-learning-discovery{margin-top:14px;padding:16px}.free-learning-copy h1{font-size:28px}.smart-learning-input{grid-template-columns:1fr}.smart-learning-input button{width:100%}.smart-learning-options{display:grid}.smart-learning-options select{width:100%}.smart-learning-suggestions{grid-template-columns:1fr}.honor-strip-heading{justify-content:space-between}}
 #lang{min-width:82px;white-space:nowrap}

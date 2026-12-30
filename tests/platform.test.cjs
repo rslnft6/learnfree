@@ -241,6 +241,31 @@ test("contribution form labels and record types switch to Arabic", () => {
   assert.equal(elements.get("exportContributions").textContent, "تصدير المسودات كـ JSON");
 });
 
+test("the live honor strip does not contain hardcoded repeated entries", () => {
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const entry = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  assert.doesNotMatch(app, /Ibn al-Haytham — Optics and mathematics/);
+  assert.doesNotMatch(entry, /Albert Einstein — United States/);
+  assert.match(app, /replaceChildren\(\)/);
+  assert.match(app, /new Set/);
+  assert.doesNotMatch(app, /\(data\.scholars\|\|\[\]\)\.slice/);
+  assert.doesNotMatch(app, /\(data\.institutions\|\|\[\]\)\.slice/);
+  assert.match(entry, /free-learning-discovery/);
+  assert.match(entry, /smart-learning-query/);
+  assert.match(entry, /honor-strip-heading/);
+});
+
+test("the learning-source agent exposes ranked course and video matches", () => {
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const worker = fs.readFileSync(path.join(root, "worker/index.mjs"), "utf8");
+  assert.match(app, /searchLearningSources/);
+  assert.match(app, /Khan Academy/);
+  assert.match(app, /TED-Ed/);
+  assert.match(worker, /\/api\/learning\/search/);
+  assert.match(worker, /learningSourceMatches/);
+  assert.match(worker, /scheduledDiscoveryDue/);
+});
+
 test("the web app manifest is valid JSON and points to the app entry", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.webmanifest"), "utf8"));
   assert.equal(manifest.start_url, "./index.html");
@@ -403,7 +428,7 @@ test("the new app searches providers and omits unsafe result links", async () =>
   listeners.get("search-form:submit")({ preventDefault() {} });
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.match(elements.get("results").innerHTML, /MIT OpenCourseWare|Open Yale Courses/);
-  assert.match(elements.get("status").textContent, /المقررات متاحة حاليًا/);
+  assert.match(elements.get("status").textContent, /وكيل التعلم وجد 8 مصدرًا رسميًا/);
 
   listeners.get("lang:click")();
   assert.equal(document.documentElement.lang, "en");
@@ -412,7 +437,7 @@ test("the new app searches providers and omits unsafe result links", async () =>
   assert.match(elements.get("field-grid").innerHTML, /All sciences/);
   assert.match(elements.get("field-grid").innerHTML, /Atomic &amp; nuclear science/);
   assert.equal(elements.get("type").value, "courses");
-  assert.match(elements.get("results").innerHTML, /No unified course catalog is connected/);
+  assert.match(elements.get("results").innerHTML, /LEARN FREE learning-source agent|learning-source agent result/);
 
   elements.get("type").value = "people";
   listeners.get("search-form:submit")({ preventDefault() {} });

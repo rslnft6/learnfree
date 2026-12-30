@@ -286,7 +286,15 @@ Object.assign(dict.ar,{
   coachBeginner:"مبتدئ",
   coachIntermediate:"متوسط",
   coachAdvanced:"متقدم",
-  coachSubmit:"إنشاء مسار التعلم"
+  coachSubmit:"إنشاء مسار التعلم",
+  smartLearningEyebrow:"اكتشف تعلمًا مجانيًا",
+  smartLearningTitle:"ماذا تريد أن تتعلم؟",
+  smartLearningLead:"اكتب هدفك، وسنقترح لك الدروس والفيديوهات والمسار الأسهل للبدء.",
+  smartLearningSearchLabel:"موضوع التعلم",
+  smartLearningSubmit:"اعثر على مسار مجاني",
+  smartLearningLevel:"مستوى البداية",
+  honorStripTitle:"شريط المعرفة المباشر",
+  honorStripStatus:"يُحدّث تلقائيًا كل 5 دقائق"
 });
 Object.assign(dict.en,{
   memberEyebrow:"MEMBER LEARNING SPACE",
@@ -308,7 +316,15 @@ Object.assign(dict.en,{
   coachBeginner:"Beginner",
   coachIntermediate:"Intermediate",
   coachAdvanced:"Advanced",
-  coachSubmit:"Create learning plan"
+  coachSubmit:"Create learning plan",
+  smartLearningEyebrow:"Discover free learning",
+  smartLearningTitle:"What do you want to learn?",
+  smartLearningLead:"Enter your goal and get the easiest free lessons, videos, and learning route to begin.",
+  smartLearningSearchLabel:"Learning topic",
+  smartLearningSubmit:"Find a free path",
+  smartLearningLevel:"Starting level",
+  honorStripTitle:"Live knowledge strip",
+  honorStripStatus:"Updates automatically every 5 minutes"
 });
 const freeLearningPaths=[
   {title:["Business foundations","أساسيات الأعمال"],links:[["Saylor Business Academy","https://www.saylor.org/academies/business/"],["MIT OpenCourseWare","https://ocw.mit.edu/search/?q=management"],["OpenLearn","https://www.open.edu/openlearn/money-business"]]},
@@ -339,26 +355,21 @@ const data=await getJSON(endpoint);
 const track=document.querySelector(".honor-strip-track");
 if(!track)return;
 track.replaceChildren();
-const starter=(state.lang==="ar"?[
-"المجّد للعالِم العربي ابن الهيثم — اكتشافات البصريات والرياضيات",
-"مجدي يعقوب — مصر — جراحة القلب والعلوم الطبية",
-"محمد بن موسى الخوارزمي — العربيّة — علم الخوارزميات والجبر"
-]:[
-"Ibn al-Haytham — Optics and mathematics",
-"Magdi Yacoub — Egypt — Cardiac medicine",
-"Al-Khwarizmi — Mathematics and algorithms"
-]).map(text=>{const span=document.createElement("span");span.textContent=text;return span});
-track.append(...starter);
-const scholarItems=(data.scholars||[]).slice(0,16).map(s=>{
+const scholarItems=(data.scholars||[]).map(s=>{
 const name=state.lang==="ar"&&s.name_ar?s.name_ar:s.name;
 const field=s.field?` — ${s.field}`:"";
-const source=s.openalex_id?" — مصفّى من سجل OpenAlex":"";
+const source=s.openalex_id?(state.lang==="ar"?" — من سجل OpenAlex":" — OpenAlex record"):"";
 return `<span>${esc(name)}${esc(field)}${esc(source)}</span>`;
 });
-const institutionItems=(data.institutions||[]).slice(0,8).map(u=>`<span>${esc(state.lang==="ar"&&u.name_ar?u.name_ar:u.name)} — ${esc(u.country||"جامعة ومؤسسة تعليمية")}</span>`);
-track.insertAdjacentHTML("beforeend",[...scholarItems,...institutionItems].join(""));
-if(track.dataset.duplicated==="true"){
-track.append(...[...track.children].map(item=>item.cloneNode(true)));
+const institutionItems=(data.institutions||[]).map(u=>`<span>${esc(state.lang==="ar"&&u.name_ar?u.name_ar:u.name)} — ${esc(u.country||"جامعة ومؤسسة تعليمية")}</span>`);
+const uniqueText=[...new Set([...scholarItems,...institutionItems])];
+track.insertAdjacentHTML("beforeend",uniqueText.join(""));
+track.dataset.duplicated="false";
+const status=$("#honor-strip-status");
+if(status){
+const now=new Date();
+const time=now.toLocaleTimeString(state.lang,{hour:"2-digit",minute:"2-digit"});
+status.textContent=state.lang==="ar"?`تُحدّث تلقائيًا كل 5 دقائق · آخر تحديث ${time}`:`Updates automatically every 5 minutes · last updated ${time}`;
 }
 }catch(error){console.warn("LEARN FREE could not load live knowledge highlights.",error)}
 }
@@ -370,11 +381,11 @@ function renderStaticCopy(){Object.entries(staticCopy[state.lang]||staticCopy.en
 };Object.entries(labels).forEach(([selector,texts])=>document.querySelectorAll(selector).forEach((label,index)=>{const textNode=label.firstChild;if(textNode&&index<texts.length)textNode.nodeValue=texts[index]}));const roomList=$("#room-list p");if(roomList)roomList.textContent=state.lang==="ar"?"جارٍ الاتصال بغرف النقاش المشتركة…":"Connecting to the shared rooms service…";const suggestionType=$("#suggest-form [name=type]");if(suggestionType)suggestionType.innerHTML=state.lang==="ar"?'<option value="research">بحث</option><option value="book">كتاب</option><option value="course">مقرر</option><option value="dataset">مجموعة بيانات</option><option value="scholar">باحث</option><option value="heritage">تراث</option>':'<option value="research">Research</option><option value="book">Book</option><option value="course">Course</option><option value="dataset">Dataset</option><option value="scholar">Scholar</option><option value="heritage">Heritage</option>'}
 function renderInputCopy(){const placeholders={"#year":state.lang==="ar"?"مثال: 2020":"e.g. 2020","#research-submit-form [name=doi]":state.lang==="ar"?"10.xxxx/مثال":"10.xxxx/example","#research-submit-form [name=source_url]":state.lang==="ar"?"رابط HTTPS للمصدر الأصلي":"https://"};Object.entries(placeholders).forEach(([selector,value])=>{const input=$(selector);if(input)input.placeholder=value});if(!state.query)$("#status").textContent=state.lang==="ar"?"ابحث عبر فهارس الأبحاث والكتب والبيانات والمجموعات الثقافية.":"Search across research indexes, books, data, and cultural collections."}
 function render(){document.documentElement.lang=state.lang;document.documentElement.dir=(state.lang==="ar"||state.lang==="ur")?"rtl":"ltr";document.querySelectorAll("[data-i]").forEach(el=>el.textContent=t(el.dataset.i));renderStaticCopy();renderInputCopy();$("#headline").innerHTML=t("headline");$("#lang").textContent=languageNames[state.lang]||t("lang");if(typeof $("#lang").setAttribute==="function"){$("#lang").setAttribute("title","Change language");$("#lang").setAttribute("aria-label","Change language")}$("#query").placeholder=state.lang==="ar"?"ابحث بسؤال أو موضوع أو مؤلف أو DOI أو كتاب أو مؤسسة…":localeCopy[state.lang]?.search||"Search a question, topic, author, DOI, book or institution…";
-const honorTrack=document.querySelector(".honor-strip-track");if(honorTrack&&honorTrack.dataset.duplicated!=="true"){honorTrack.append(...[...honorTrack.children].map(item=>item.cloneNode(true)));honorTrack.dataset.duplicated="true"}
+const honorTrack=document.querySelector(".honor-strip-track");if(honorTrack&&honorTrack.dataset.duplicated!=="true"&&honorTrack.children.length){const items=[...honorTrack.children].map(item=>item.cloneNode(true));honorTrack.append(...items);honorTrack.dataset.duplicated="true"}
 $("#field-grid").innerHTML=fields.map(f=>'<button class="field-card" data-query="'+esc(f[3]||f[1])+'"><span>'+f[0]+'</span><b>'+esc(state.lang==="ar"?f[2]:f[1])+'</b><small>'+ (state.lang==="ar"?"استكشف":"Explore") +'</small></button>').join("");
 renderResources();
 renderFreeLearningPaths();
-const selectedType=$("#type").value||"all";$("#type").innerHTML=[["all",t("all")],["research",t("research")],["books",t("books")],["courses",t("courses")],["universities",t("universities")],["data",t("data")],["people",t("people")],["heritage",t("heritage")]].map(x=>'<option value="'+x[0]+'">'+x[1]+'</option>').join("");$("#type").value=selectedType;const directoryKind=$("#directory-kind");if(directoryKind){const value=directoryKind.value||"scientists";directoryKind.innerHTML=state.lang==="ar"?'<option value="scientists">علماء وباحثون</option><option value="universities">جامعات ومعاهد</option><option value="libraries">مكتبات ومجموعات</option>':'<option value="scientists">Scientists and researchers</option><option value="universities">Universities and institutes</option><option value="libraries">Libraries and collections</option>';directoryKind.value=value}const directoryField=$("#directory-field");if(directoryField){const value=directoryField.value||"all";directoryField.innerHTML='<option value="all">'+t("allFields")+'</option>'+fields.map(field=>'<option value="'+esc(field[1])+'">'+esc(state.lang==="ar"?field[2]:field[1])+'</option>').join("");directoryField.value=value}const directoryQuery=$("#directory-query");if(directoryQuery)directoryQuery.placeholder=state.lang==="ar"?"مثال: ابن الهيثم، الفلك، القاهرة":"e.g. Ibn al-Haytham, astronomy, Cairo";const nav=$("#nav");if(nav&&!nav.querySelector('a[href="#directory"]')){const link=document.createElement("a");link.href="#directory";link.dataset.i="directoryNav";link.textContent=t("directoryNav");nav.append(link)}
+const selectedType=$("#type").value||"all";$("#type").innerHTML=[["all",t("all")],["research",t("research")],["books",t("books")],["courses",t("courses")],["universities",t("universities")],["data",t("data")],["people",t("people")],["heritage",t("heritage")]].map(x=>'<option value="'+x[0]+'">'+x[1]+'</option>').join("");$("#type").value=selectedType;const directoryKind=$("#directory-kind");if(directoryKind){const value=directoryKind.value||"scientists";directoryKind.innerHTML=state.lang==="ar"?'<option value="scientists">علماء وباحثون وأكاديميون</option><option value="universities">جامعات ومعاهد</option><option value="libraries">مكتبات ومجموعات</option>':'<option value="scientists">Scientists, researchers, and academics</option><option value="universities">Universities and institutes</option><option value="libraries">Libraries and collections</option>';directoryKind.value=value}const directoryField=$("#directory-field");if(directoryField){const value=directoryField.value||"all";directoryField.innerHTML='<option value="all">'+t("allFields")+'</option>'+fields.map(field=>'<option value="'+esc(field[1])+'">'+esc(state.lang==="ar"?field[2]:field[1])+'</option>').join("");directoryField.value=value}const directoryQuery=$("#directory-query");if(directoryQuery)directoryQuery.placeholder=state.lang==="ar"?"مثال: ابن الهيثم، الفلك، القاهرة":"e.g. Ibn al-Haytham, astronomy, Cairo";const nav=$("#nav");if(nav&&!nav.querySelector('a[href="#directory"]')){const link=document.createElement("a");link.href="#directory";link.dataset.i="directoryNav";link.textContent=t("directoryNav");nav.append(link)}
 }
 async function getJSON(url){const c=new AbortController(),timer=setTimeout(()=>c.abort(),10000);try{const r=await fetch(url,{signal:c.signal,headers:{Accept:"application/json"}});if(!r.ok)throw Error("HTTP "+r.status);return await r.json()}finally{clearTimeout(timer)}}
 function record(x,provider,type){const doi=x.doi||x.DOI||"",title=Array.isArray(x.title)?x.title[0]:x.title,rawUrl=x.openUrl||(doi?"https://doi.org/"+String(doi).replace(/^https?:\/\/(dx\.)?doi\.org\//,""):(x.url||x.URL||x.id||""));const url=safeHttpUrl(rawUrl);return{id:String(doi||x.pmid||x.id||url||title),title:title||x.display_name||x.name||"Untitled record",authors:x.authorString||x.authors||((x.author||[]).map(a=>a.family?(a.given||"")+" "+a.family:a.name).join(", ")),year:x.publication_year||x.firstPublicationDate?.slice(0,4)||x.published?.["date-parts"]?.[0]?.[0]||x.first_publish_year||"",abstract:x.abstract||x.description||"",url,provider,type,open:!!(x.open_access?.is_oa||x.is_oa||x.isOpenAccess==="Y"||x.best_oa_location?.landing_page_url),doi}}
@@ -445,12 +456,74 @@ container.innerHTML=terms.length
 :`<b>${state.lang==="ar"?"ابدأ بأول بحث علمي":"Start with a scientific search"}</b>`;
 }catch(error){container.replaceChildren()}
 }
+async function searchLearningSources(query){
+  const fallback=[["Khan Academy","https://www.khanacademy.org/search?page_search_query=","course"],["MIT OpenCourseWare","https://ocw.mit.edu/search/?q=","video"],["OpenStax","https://openstax.org/search?query=","text"],["TED-Ed","https://ed.ted.com/search?qs=","video"],["freeCodeCamp","https://www.freecodecamp.org/search/?query=","video"],["GCFGlobal","https://edu.gcfglobal.org/en/search/?q=","video"],["Microsoft Learn","https://learn.microsoft.com/search/?terms=","course"],["BBC Learning English","https://www.bbc.co.uk/learningenglish/search?q=","video"]];
+  let matches=[];
+  if(location.protocol!=="file:"){
+    try{
+      const endpoint=new URL("/api/learning/search",location.origin);
+      endpoint.searchParams.set("q",query);
+      endpoint.searchParams.set("lang",state.lang);
+      const data=await getJSON(endpoint);
+      matches=(data.matches||[]).map(item=>[item.name,item.url,item.format]);
+    }catch(error){console.warn("LEARN FREE could not load the learning-source agent.",error)}
+  }
+  if(!matches.length)matches=fallback.map(([name,url,format])=>[name,url+encodeURIComponent(query),format]);
+  return matches.map(([name,url,format],index)=>({
+    id:`learning-${index}-${normalizeSearchText(name)}`,
+    title:`${name}: ${query}`,
+    authors:"",
+    abstract:state.lang==="ar"
+      ?`نتيجة من وكيل المصادر التعليمية؛ افتح البحث الرسمي في ${name}. ${format==="video"?"محتوى فيديو أو شرح مرئي متاح بحسب المصدر.":"دروس أو مواد نصية متاحة بحسب المصدر."}`
+      :`Learning-source agent result. Open the official ${name} search. ${format==="video"?"Video or visual lessons may be available.":"Courses or text lessons may be available."}`,
+    year:"",
+    url,
+    provider:"LEARN FREE learning-source agent",
+    type:"courses",
+    open:true,
+    doi:""
+  }));
+}
+async function loadSmartLearningSuggestions(query,submit=false){
+  const input=typeof query==="string"?query.trim():$("#smart-learning-query")?.value.trim()||"";
+  if(input.length<2){
+    $("#smart-learning-suggestions").replaceChildren();
+    $("#smart-learning-status").textContent="";
+    return;
+  }
+  $("#smart-learning-status").textContent=state.lang==="ar"?"يبحث الوكيل عن أسهل مصادر البداية…":"The learning agent is finding the easiest starting sources…";
+  try{
+    const endpoint=new URL("/api/learning/search",location.origin);
+    endpoint.searchParams.set("q",input);
+    endpoint.searchParams.set("lang",state.lang);
+    const data=await getJSON(endpoint);
+    const matches=(data.matches||[]).slice(0,4);
+    const level=$("#smart-learning-level")?.value||"beginner";
+    $("#smart-learning-suggestions").innerHTML=matches.map(match=>`
+      <a class="smart-learning-card" href="${esc(match.url)}" target="_blank" rel="noopener noreferrer">
+        <b>${esc(match.name)}</b>
+        <span>${esc(match.video?(state.lang==="ar"?"فيديو ودروس مرئية":"Video and visual lessons"):match.format==="text"?(state.lang==="ar"?"دروس وكتب نصية":"Text lessons"): (state.lang==="ar"?"مقرر ودروس منظمة":"Structured course"))}</span>
+        <small>${esc(level==="beginner"?(state.lang==="ar"?"الأبسط للمبتدئين":"Best for beginners"):level==="advanced"?(state.lang==="ar"?"مستوى متقدم":"Advanced level"):(state.lang==="ar"?"مستوى متوسط":"Intermediate level"))}</small>
+      </a>`).join("");
+    $("#smart-learning-status").textContent=matches.length
+      ?(state.lang==="ar"?`تم اقتراح ${matches.length} مصادر أصلية مجانية للبحث والتعلم.`:`Suggested ${matches.length} original free-learning sources.`)
+      :(state.lang==="ar"?"جرّب كلمات أبسط مثل البرمجة أو الفيزياء.":"Try a simpler topic such as programming or physics.");
+  }catch(error){
+    $("#smart-learning-status").textContent=state.lang==="ar"?"تعذر الاتصال بالوكيل حاليًا؛ جرّب رابطًا مجانيًا من المكتبة أدناه.":"The learning agent is temporarily unavailable; use a free source below.";
+  }
+  if(submit){
+    $("#smart-learning-suggestions").scrollIntoView({behavior:"smooth",block:"nearest"});
+  }
+}
 async function search(){
 const q=$("#query").value.trim();if(!q)return;state.query=q;const searchId=++state.searchId,type=$("#type").value,year=$("#year").value,only=$("#open-only").checked;$("#status").textContent=t("loading");$("#results").innerHTML='<div class="loading">'+t("loading")+'</div>';
-const jobs=[];if(type==="all"||type==="research")jobs.push(searchOpenAlex(q),searchCrossref(q),searchEurope(q),searchPubMed(q),searchOpenAIRE(q),searchHAL(q),searchArxiv(q),searchCommunity(q));if(type==="all"||type==="books")jobs.push(searchBooks(q),searchOpenAlexBooks(q));if(type==="all"||type==="data")jobs.push(searchDataCite(q),searchZenodo(q));if(type==="all"||type==="people")jobs.push(searchOpenAlexAuthors(q),searchWikidata(q));if(type==="all"||type==="universities")jobs.push(searchOpenAlexInstitutions(q));if(type==="all"||type==="heritage")jobs.push(searchWikidata(q));if(type==="all"||type==="books"||type==="heritage")jobs.push(searchInternetArchive(q));
+const jobs=[];if(type==="all"||type==="research")jobs.push(searchOpenAlex(q),searchCrossref(q),searchEurope(q),searchPubMed(q),searchOpenAIRE(q),searchHAL(q),searchArxiv(q),searchCommunity(q));if(type==="all"||type==="books")jobs.push(searchBooks(q),searchOpenAlexBooks(q));if(type==="all"||type==="courses")jobs.push(searchLearningSources(q));if(type==="all"||type==="data")jobs.push(searchDataCite(q),searchZenodo(q));if(type==="all"||type==="people")jobs.push(searchOpenAlexAuthors(q),searchWikidata(q));if(type==="all"||type==="universities")jobs.push(searchOpenAlexInstitutions(q));if(type==="all"||type==="heritage")jobs.push(searchWikidata(q));if(type==="all"||type==="books"||type==="heritage")jobs.push(searchInternetArchive(q));
 const settled=await Promise.allSettled(jobs);if(searchId!==state.searchId)return;const failed=settled.some(item=>item.status==="rejected"),seen=new Set();
 state.results=settled.filter(item=>item.status==="fulfilled").flatMap(item=>item.value).filter(item=>item.url&&item.title).filter(item=>{const key=normalizeSearchText(item.doi||item.title)||normalizeSearchText(item.id||item.url);if(!key)return true;if(seen.has(key))return false;seen.add(key);return true}).filter(item=>(!year||Number(item.year)>=Number(year))&&(!only||item.open));
-$("#status").textContent=type==="courses"?(state.lang==="ar"?"المقررات متاحة حاليًا عبر البحث المباشر في الكتالوجات أدناه.":"Course catalogs are available through the direct search links below."):(state.results.length+" "+t("count")+(failed?" · "+t("error"):""));showResults();$("#results").innerHTML+=renderProviderLinks(q,type)
+$("#status").textContent=type==="courses"
+?(state.lang==="ar"?`وكيل التعلم وجد ${state.results.length} مصدرًا رسميًا؛ افتح الدرس أو البحث في الفيديو والتعليم.`:`The learning agent found ${state.results.length} official sources; open courses or video learning searches.`)
+:state.results.length+" "+t("count")+(failed?" · "+t("error"):"");
+showResults();$("#results").innerHTML+=renderProviderLinks(q,type)
 if(location.protocol!=="file:")fetch(new URL("/api/search/track",location.origin),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({term:q,lang:state.lang,useful_results:state.results.length,free_links:type==="courses"?6:0})}).catch(()=>{}).finally(()=>loadPopularSearches());
 }
 function showResults(){state.results.sort(compareRankedResults);if(!state.results.length){const message=$("#type").value==="courses"?(state.lang==="ar"?"لا يوجد فهرس مقررات موحّد متصل بعد؛ استخدم روابط الكتالوجات أدناه.":"No unified course catalog is connected yet; use the provider links below."):t("empty");$("#results").innerHTML='<div class="empty">'+message+'</div>';return}$("#results").innerHTML=state.results.map((r,i)=>'<article class="result"><div class="result-head"><span>'+esc(r.provider)+' · '+esc(r.type)+'</span><span>'+esc(r.year||"—")+'</span></div><h3><a href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">'+esc(r.title)+'</a></h3>'+(r.authors?'<p>'+esc(r.authors)+'</p>':'')+(r.abstract?'<p class="result-description">'+esc(r.abstract)+'</p>':!r.authors?'<p>'+t("noAbstract")+'</p>':'')+'<div class="result-meta"><span>'+(r.open?t("oa"):t("unknown"))+'</span>'+(r.doi?'<span>DOI: '+esc(r.doi)+'</span>':'')+'</div><div class="result-actions"><a href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">'+t("open")+' ↗</a><button type="button" data-save="'+i+'">'+(state.saved.has(r.id)?t("saved"):t("save"))+'</button></div></article>').join("")}
@@ -508,12 +581,34 @@ if(memberRegister)handleMemberForm(memberRegister,"/api/members/register");
 if(memberLogin)handleMemberForm(memberLogin,"/api/members/login");
 const honorFilter=$("#honor-filter-button");
 if(honorFilter)honorFilter.addEventListener("click",()=>loadAgentHighlights($("#honor-country")?.value||"",$("#honor-institution")?.value.trim()||""));
+const smartLearningForm=$("#smart-learning-form");
+const smartLearningQuery=$("#smart-learning-query");
+let smartLearningTimer=0;
+if(smartLearningQuery){
+smartLearningQuery.addEventListener("input",()=>{
+clearTimeout(smartLearningTimer);
+smartLearningTimer=setTimeout(()=>loadSmartLearningSuggestions(smartLearningQuery.value,false),350);
+});
+}
+if(smartLearningForm)smartLearningForm.addEventListener("submit",event=>{
+event.preventDefault();
+loadSmartLearningSuggestions(smartLearningQuery?.value||"",true);
+});
+document.querySelectorAll("[data-learning-query]").forEach(button=>{
+button.addEventListener("click",()=>{
+if(smartLearningQuery)smartLearningQuery.value=button.dataset.learningQuery;
+loadSmartLearningSuggestions(button.dataset.learningQuery,true);
+});
+});
 const directoryForm=$("#directory-form");if(directoryForm)directoryForm.addEventListener("submit",searchDirectory);const directoryLoadMore=$("#directory-load-more");if(directoryLoadMore)directoryLoadMore.addEventListener("click",loadMoreDirectoryRecords);const directoryKind=$("#directory-kind"),directoryAffiliationWrap=$("#directory-affiliation-wrap");if(directoryKind&&directoryAffiliationWrap){const updateAffiliationVisibility=()=>{directoryAffiliationWrap.hidden=directoryKind.value!=="scientists"};directoryKind.addEventListener("change",updateAffiliationVisibility);updateAffiliationVisibility()}
 render();
 loadCommunityResources();
 loadAgentHighlights();
 loadCatalogCoverage();
 loadPopularSearches();
+if(typeof globalThis.setInterval==="function"&&!globalThis.__learnfreeHighlightsTimer){
+globalThis.__learnfreeHighlightsTimer=globalThis.setInterval(()=>loadAgentHighlights($("#honor-country")?.value||"",$("#honor-institution")?.value.trim()||""),300000);
+}
 if(storageUnavailable)$("#status").textContent=state.lang==="ar"?"تعذر الوصول إلى التخزين المحلي في هذا المتصفح.":"Browser storage is unavailable; saved data may not persist.";
 if("serviceWorker"in navigator&&location.protocol!=="file:")window.addEventListener("load",()=>navigator.serviceWorker.register("./service-worker.js").catch(error=>console.error("LEARN FREE offline support could not be enabled.",error)));
 })();

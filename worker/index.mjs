@@ -254,11 +254,11 @@ async function runAgentCycle(env, options = {}) {
   };
 
   const now = new Date();
-  const scheduledDiscoveryDue = now.getUTCMinutes() === 0 && now.getUTCHours() % 6 === 0;
+  const scheduledDiscoveryDue = now.getUTCMinutes() === 0;
   if (!options.scheduled || scheduledDiscoveryDue) {
     report.discoveryChecked = true;
     try {
-    const url = `https://api.openalex.org/authors?search=${encodeURIComponent(topic)}&filter=last_known_institutions.country_code:${countryCode}&per-page=10&sort=cited_by_count:desc&mailto=rslnft6@gmail.com`;
+    const url = `https://api.openalex.org/authors?search=${encodeURIComponent(topic)}&per-page=100&sort=cited_by_count:desc&mailto=rslnft6@gmail.com`;
     const response = await fetch(url, {
       headers: { "user-agent": "LEARN-FREE/1.0 (mailto:rslnft6@gmail.com)" }
     });
@@ -320,7 +320,7 @@ async function runAgentCycle(env, options = {}) {
 
   if (!options.scheduled || new Date().getUTCMinutes() % 6 === 0) {
     const candidates = await env.DB.prepare(
-      "SELECT * FROM scout_candidates WHERE status = 'pending' AND citations_count >= 500 ORDER BY citations_count DESC LIMIT 25"
+      "SELECT * FROM scout_candidates WHERE status = 'pending' AND citations_count >= 100 ORDER BY citations_count DESC LIMIT 100"
     ).all();
     for (const candidate of candidates.results || []) {
       let raw = {};
@@ -396,6 +396,63 @@ async function runAgentCycle(env, options = {}) {
     }
   }
 
+  if (!options.scheduled || new Date().getUTCMinutes() % 6 === 0) {
+    const scholars = await env.DB.prepare(
+      "SELECT id, openalex_id FROM scholars WHERE openalex_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM catalog_works w WHERE w.scholar_id = scholars.id) ORDER BY citations_count DESC, works_count DESC LIMIT 5"
+    ).all();
+    for (const scholar of scholars.results || []) {
+      try {
+        const worksUrl = new URL("https://api.openalex.org/works");
+        worksUrl.searchParams.set("filter", `author.id:${scholar.openalex_id}`);
+        worksUrl.searchParams.set("per-page", "10");
+        worksUrl.searchParams.set("sort", "cited_by_count:desc");
+        worksUrl.searchParams.set("select", "id,title,doi,publication_year,type,primary_location,cited_by_count,open_access");
+        worksUrl.searchParams.set("mailto", "rslnft6@gmail.com");
+        const worksResponse = await fetch(worksUrl, {
+          headers: { "user-agent": "LEARN-FREE/1.0 (mailto:rslnft6@gmail.com)" }
+        });
+        if (!worksResponse.ok) throw new Error(`OpenAlex works returned ${worksResponse.status}`);
+        const worksData = await worksResponse.json();
+        for (const work of worksData.results || []) {
+          const title = trim(work.title);
+          const openalexId = trim(work.id);
+          const doi = trim(work.doi).replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
+          const landingUrl = trim(work.primary_location?.landing_page_url);
+          const oaUrl = trim(work.open_access?.oa_url);
+          const sourceUrl = landingUrl || oaUrl || (doi ? `https://doi.org/${doi}` : "");
+          if (!title || title.length < 8 || !openalexId) continue;
+          const workId = `work-${String(openalexId).split("/").pop()}`;
+          const complete = /^https?:\/\//i.test(sourceUrl);
+          const workResult = await env.DB.prepare(
+            "INSERT OR IGNORE INTO catalog_works (id, scholar_id, openalex_id, title, doi, source_url, publication_year, work_type, venue, citations_count, is_oa, status, source, raw_json, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'openalex', ?, CASE WHEN ? THEN datetime('now') ELSE NULL END)"
+          ).bind(
+            workId,
+            scholar.id,
+            openalexId,
+            title,
+            doi || null,
+            sourceUrl || null,
+            Number(work.publication_year || 0) || null,
+            trim(work.type) || "research",
+            trim(work.primary_location?.source?.display_name),
+            Number(work.cited_by_count || 0),
+            work.open_access?.is_oa ? 1 : 0,
+            complete ? "approved" : "pending",
+            JSON.stringify(work),
+            complete ? 1 : 0
+          ).run();
+          if (workResult.meta?.changes) {
+            report.worksAdded++;
+            if (complete) report.worksApproved++;
+            else report.worksPending++;
+          }
+        }
+      } catch (cause) {
+        report.failures.push(String(cause?.message || cause).slice(0, 160));
+      }
+    }
+  }
+
   const pending = await env.DB.prepare(
     "SELECT count(*) AS count FROM scout_candidates WHERE status = 'pending'"
   ).first();
@@ -405,6 +462,40 @@ async function runAgentCycle(env, options = {}) {
     "INSERT INTO agent_runs (id, agent, target_type, target_id, status, verdict, detail_json, duration_ms) VALUES (?, 'discovery', 'platform', 'learnfree', 'ok', 'source_confirmed_catalog', ?, ?)"
   ).bind(runId, JSON.stringify(report), Date.now() - started).run();
   return { id: runId, ...report };
+}
+
+function learningSourceMatches(query, lang) {
+  const text = query.toLocaleLowerCase();
+  const terms = text.split(/\s+/).filter(term => term.length > 1);
+  const providers = [
+    { id:"khan", name:"Khan Academy", name_ar:"أكاديمية خان", url:"https://www.khanacademy.org/search?page_search_query=", videoUrl:"https://www.youtube.com/@khanacademy/search?query=", keywords:["math","رياضيات","science","علوم","physics","فيزياء","chemistry","كيمياء","biology","أحياء","computer","حاسوب","education","تعليم","english","إنجليزي","history","تاريخ","economics","اقتصاد"], format:"course", video:true },
+    { id:"mit", name:"MIT OpenCourseWare", name_ar:"مقررات MIT المفتوحة", url:"https://ocw.mit.edu/search/?q=", videoUrl:"https://ocw.mit.edu/search/?q=", keywords:["computer","حاسوب","science","علوم","physics","فيزياء","engineering","هندسة","math","رياضيات","economics","اقتصاد","business","أعمال","management","إدارة","medicine","طب"], format:"course", video:true },
+    { id:"openstax", name:"OpenStax", name_ar:"أوبن ستكس", url:"https://openstax.org/search?query=", videoUrl:"", keywords:["math","رياضيات","science","علوم","physics","فيزياء","chemistry","كيمياء","biology","أحياء","economics","اقتصاد","business","أعمال","sociology","اجتماع","medicine","طب"], format:"text", video:false },
+    { id:"teded", name:"TED-Ed", name_ar:"TED-Ed", url:"https://ed.ted.com/search?qs=", videoUrl:"https://ed.ted.com/search?qs=", keywords:["science","علوم","history","تاريخ","psychology","علم النفس","medicine","طب","culture","ثقافة","language","لغة","environment","بيئة","literature","أدب"], format:"video", video:true },
+    { id:"freecodecamp", name:"freeCodeCamp", name_ar:"فري كود كامب", url:"https://www.freecodecamp.org/search/?query=", videoUrl:"https://www.youtube.com/@freecodecamp/search?query=", keywords:["code","برمج","coding","برمجة","computer","حاسوب","python","javascript","web","ويب","ai","ذكاء اصطناعي","data","بيانات","cyber","أمن"], format:"course", video:true },
+    { id:"gcf", name:"GCFGlobal", name_ar:"GCF العالمية", url:"https://edu.gcfglobal.org/en/search/?q=", videoUrl:"https://edu.gcfglobal.org/en/search/?q=", keywords:["excel","إكسل","computer","حاسوب","office","أوفيس","digital","رقمي","word","إكسل","internet","إنترنت","career","عمل"], format:"course", video:true },
+    { id:"microsoft", name:"Microsoft Learn", name_ar:"Microsoft Learn", url:"https://learn.microsoft.com/search/?terms=", videoUrl:"", keywords:["excel","إكسل","azure","cloud","سحابة","computer","حاسوب","power","بيانات","ai","ذكاء اصطناعي","business","أعمال","office","أوفيس","security","أمن"], format:"course", video:false },
+    { id:"openlearn", name:"The Open University", name_ar:"الجامعة المفتوحة", url:"https://www.open.edu/openlearn/search", videoUrl:"", keywords:["business","أعمال","management","إدارة","history","تاريخ","science","علوم","education","تعليم","law","قانون","languages","لغات","english","إنجليزي","psychology","علم النفس"], format:"course", video:true },
+    { id:"bbc", name:"BBC Learning English", name_ar:"بي بي سي لتعلم الإنجليزية", url:"https://www.bbc.co.uk/learningenglish/search?q=", videoUrl:"https://www.youtube.com/@bbclearningenglish/search?query=", keywords:["english","إنجليزي","language","لغة","grammar","قواعد","pronunciation","نطق","speaking","محادثة","vocabulary","مفردات"], format:"video", video:true },
+    { id:"saylor", name:"Saylor Academy", name_ar:"أكاديمية سايلور", url:"https://learn.saylor.org/search/index.php?search=", videoUrl:"", keywords:["business","أعمال","management","إدارة","economics","اقتصاد","computer","حاسوب","history","تاريخ","philosophy","فلسفة","politics","سياسة"], format:"course", video:false }
+  ];
+  const encoded = encodeURIComponent(query);
+  return providers.map(provider => {
+    const haystack = `${provider.name} ${provider.name_ar} ${provider.keywords.join(" ")}`.toLocaleLowerCase();
+    let score = terms.reduce((total, term) => total + (haystack.includes(term) ? 3 : 0), 0);
+    if (provider.format === "video" && /(video|فيديو|شرح|lesson|درس)/.test(text)) score += 4;
+    if (!terms.length) score = 0;
+    return { ...provider, score, url: `${provider.url}${encoded}`, videoUrl: provider.videoUrl ? `${provider.videoUrl}${encoded}` : "" };
+  }).sort((a,b) => b.score-a.score).slice(0,12).map(provider => ({
+    id: provider.id,
+    name: lang === "ar" ? provider.name_ar : provider.name,
+    name_en: provider.name,
+    url: provider.url,
+    videoUrl: provider.videoUrl,
+    format: provider.format,
+    video: provider.video,
+    score: provider.score
+  }));
 }
 
 function learningPlan(goal, level) {
@@ -506,6 +597,12 @@ async function handleApi(request, env, url) {
     if (!["beginner", "intermediate", "advanced"].includes(level)) return error("Choose a valid learning level.");
     if (abuseCheck(request, "learning-plan", 10)) return json(learningPlan(goal, level));
     return error("Too many plan requests. Please wait before trying again.", 429);
+  }
+  if (url.pathname === "/api/learning/search" && request.method === "GET") {
+    const query = trim(url.searchParams.get("q")).slice(0,160);
+    const lang = ["ar","en","de","fr","es","it","tr","ur","hi","id","zh"].includes(trim(url.searchParams.get("lang"))) ? trim(url.searchParams.get("lang")) : "ar";
+    if (query.length < 2) return error("Learning search query must contain at least 2 characters.");
+    return json({ query, agent:"learning-source-matcher", mode:"guided", disclaimer:"Direct source searches only. LEARN FREE does not copy or certify course content.", matches:learningSourceMatches(query, lang) });
   }
   if (url.pathname === "/api/members/register" && request.method === "POST") {
     let data;
@@ -680,18 +777,18 @@ async function handleApi(request, env, url) {
       scholarQuery += " WHERE " + aliases.map(() => "lower(country) = lower(?)").join(" OR ");
       scholarValues.push(...aliases);
     }
-    scholarQuery += " ORDER BY CASE WHEN featured = 1 THEN 0 ELSE 1 END, citations_count DESC, works_count DESC LIMIT 50";
+    scholarQuery += " ORDER BY CASE WHEN featured = 1 THEN 0 ELSE 1 END, citations_count DESC, works_count DESC";
     let institutionQuery = "SELECT id, name, name_ar, country, city, website, openalex_id FROM universities";
     const institutionValues = [];
     if (institution) {
       institutionQuery += " WHERE lower(name) LIKE lower(?) OR lower(name_ar) LIKE lower(?)";
       institutionValues.push(`%${institution}%`, `%${institution}%`);
     }
-    institutionQuery += " ORDER BY updated_at DESC LIMIT 30";
+    institutionQuery += " ORDER BY updated_at DESC";
     const [scholars, institutions, sources] = await Promise.all([
       scholarValues.length ? env.DB.prepare(scholarQuery).bind(...scholarValues).all() : env.DB.prepare(scholarQuery).all(),
       institutionValues.length ? env.DB.prepare(institutionQuery).bind(...institutionValues).all() : env.DB.prepare(institutionQuery).all(),
-      env.DB.prepare("SELECT id, name, name_ar, url, kind, description, description_ar FROM sources ORDER BY kind, name LIMIT 100").all()
+      env.DB.prepare("SELECT id, name, name_ar, url, kind, description, description_ar FROM sources ORDER BY kind, name").all()
     ]);
     return json({
       updatedAt: new Date().toISOString(),
@@ -994,4 +1091,4 @@ export default {
   }
 };
 
-export { agentReport, cleanResourceSubmission, cleanSubmission, resourceAgentReport, runAgentCycle };
+export { agentReport, cleanResourceSubmission, cleanSubmission, learningSourceMatches, resourceAgentReport, runAgentCycle };
