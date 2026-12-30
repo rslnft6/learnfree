@@ -1,8 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-let worker, agentReport, cleanSubmission, cleanResourceSubmission, resourceAgentReport;
+let worker, agentReport, cleanSubmission, cleanResourceSubmission, resourceAgentReport, runAgentCycle;
 test.before(async () => {
-  ({ default: worker, agentReport, cleanSubmission, cleanResourceSubmission, resourceAgentReport } = await import("../worker/index.mjs"));
+  ({ default: worker, agentReport, cleanSubmission, cleanResourceSubmission, resourceAgentReport, runAgentCycle } = await import("../worker/index.mjs"));
 });
 
 function database({ duplicate = null, resourceDuplicate = null, approvedResources = [] } = {}) {
@@ -92,6 +92,59 @@ test("health reports the configured D1 binding", async () => {
   const response = await worker.fetch(makeRequest("/api/health"), { DB });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { ok: true, service: "learnfree-api", database: "connected" });
+});
+
+test("learning plan gives goal-specific free source steps without storing goals", async () => {
+  const DB = database();
+  const response = await worker.fetch(makeRequest("/api/learning/plan", "POST", {
+    goal: "Learn Excel and analyze business data",
+    level: "beginner"
+  }), { DB });
+  assert.equal(response.status, 200);
+  const plan = await response.json();
+  assert.equal(plan.title, "مسار Excel والمهارات الرقمية");
+  assert.equal(plan.steps.length, 4);
+  assert.ok(plan.steps.every(step => step.sourceUrl.startsWith("https://")));
+  assert.equal(DB.calls.length, 0);
+});
+
+test("marketing agent reports catalog guidance without publishing or private credentials", async () => {
+  const DB = database();
+  const response = await worker.fetch(makeRequest("/api/agents/marketing"), { DB });
+  assert.equal(response.status, 200);
+  const report = await response.json();
+  assert.equal(report.role, "marketing-coordinator");
+  assert.equal(report.mode, "guided");
+  assert.ok(report.actions.every(action => typeof action === "string"));
+  assert.ok(!JSON.stringify(report).includes("ADMIN_TOKEN"));
+});
+
+test("scheduled discovery saves source-confirmed candidates for the public catalog", async () => {
+  const originalFetch = global.fetch;
+  global.fetch = async () => new Response(JSON.stringify({
+    results: [{
+      id: "https://openalex.org/A123",
+      display_name: "Example Researcher",
+      works_count: 42,
+      cited_by_count: 700
+    }]
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  try {
+    const DB = database();
+    const report = await runAgentCycle({ DB });
+    assert.equal(report.discovered, 1);
+    assert.equal(report.failures.length, 0);
+    assert.ok(DB.calls.some(call =>
+      call.sql.includes("INSERT OR IGNORE INTO scout_candidates")
+      && call.values[0] === "oa-A123"
+    ));
+    assert.ok(DB.calls.some(call =>
+      call.sql.includes("INSERT INTO agent_runs")
+      &&       call.sql.includes("source_confirmed_catalog")
+    ));
+  } finally {
+    global.fetch = originalFetch;
+  }
 });
 
 test("assistant bundle assets are served with the WebGPU model host policy", async () => {

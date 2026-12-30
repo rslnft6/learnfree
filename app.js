@@ -249,6 +249,25 @@ const freeLearningPaths=[
 function renderFreeLearningPaths(){const container=$("#free-learning-paths");if(!container)return;container.innerHTML=freeLearningPaths.map(item=>'<article class="alternative-card"><h3>'+esc(state.lang==="ar"?item.title[1]:item.title[0])+'</h3><small>'+esc(state.lang==="ar"?"مواد مجانية من مصادرها الأصلية":"Free materials from original providers")+'</small><div class="alternative-links">'+item.links.map(link=>'<a href="'+esc(link[1])+'" target="_blank" rel="noopener noreferrer">'+esc(link[0])+' ↗</a>').join("")+'</div></article>').join("")}
 function renderResources(){const types={research:"Research",book:"Books",course:"Courses",dataset:"Data",scholar:"People",heritage:"Heritage"},extra=state.communityResources.map(item=>[item.title,item.description,item.url,types[item.kind]||"Courses","community"]);$("#resource-grid").innerHTML=resources.concat(extra).map(r=>'<a class="resource" href="'+esc(r[2])+'" target="_blank" rel="noopener noreferrer"><b>'+esc(r[0])+'</b><span>'+esc(state.lang==="ar"?(resourceDescriptionsAr[r[1]]||r[1]):r[1])+'</span><small>'+esc(state.lang==="ar"?t(r[3].toLowerCase()):r[3])+'</small>'+(r[4]==="community"?'<small>'+esc(state.lang==="ar"?"مصدر راجعه البشر وتحققت إتاحته المجانية":"Human-reviewed; free access verified")+'</small>':"")+'</a>').join("")}
 async function loadCommunityResources(){if(location.protocol==="file:")return;try{const data=await getJSON(new URL("/api/resources",location.origin));state.communityResources=(data.resources||[]).filter(item=>item&&typeof item.title==="string"&&typeof item.description==="string").map(item=>({title:item.title,url:safeHttpUrl(item.source_url),kind:item.kind,description:item.description})).filter(item=>item.url&&item.title.trim());renderResources()}catch(error){console.warn("LEARN FREE could not load community-reviewed resources.",error)}}
+async function loadAgentHighlights(){
+if(location.protocol==="file:")return;
+try{
+const data=await getJSON(new URL("/api/agents/highlights",location.origin));
+const track=document.querySelector(".honor-strip-track");
+if(!track)return;
+const scholarItems=(data.scholars||[]).slice(0,16).map(s=>{
+const name=state.lang==="ar"&&s.name_ar?s.name_ar:s.name;
+const field=s.field?` — ${s.field}`:"";
+const source=s.openalex_id?" — مصفّى من سجل OpenAlex":"";
+return `<span>${esc(name)}${esc(field)}${esc(source)}</span>`;
+});
+const institutionItems=(data.institutions||[]).slice(0,8).map(u=>`<span>${esc(state.lang==="ar"&&u.name_ar?u.name_ar:u.name)} — ${esc(u.country||"جامعة ومؤسسة تعليمية")}</span>`);
+track.insertAdjacentHTML("beforeend",[...scholarItems,...institutionItems].join(""));
+if(track.dataset.duplicated==="true"){
+track.append(...[...track.children].map(item=>item.cloneNode(true)));
+}
+}catch(error){console.warn("LEARN FREE could not load live knowledge highlights.",error)}
+}
 function renderStaticCopy(){Object.entries(staticCopy[state.lang]||staticCopy.en).forEach(([selector,text])=>{const node=$(selector);if(node)node.textContent=text});const labels={
   "#message-form label":state.lang==="ar"?["الاسم الظاهر","رسالتك"]:["Display name","Your message"],
   "#research-submit-form label":state.lang==="ar"?["عنوان البحث أو مجموعة البيانات","المؤلفون","معرّف DOI (اختياري)","رابط المصدر الأصلي","الملخص أو وصف موجز"]:["Paper or dataset title","Authors","DOI (optional)","Original source URL","Abstract or short description"],
@@ -335,9 +354,24 @@ $("#lang").addEventListener("click",()=>{const index=supportedLanguages.indexOf(
 $("#results").addEventListener("click",e=>{const b=e.target.closest("[data-save]");if(!b)return;const r=state.results[Number(b.dataset.save)];state.saved.has(r.id)?state.saved.delete(r.id):state.saved.add(r.id);writeStored("lf-saved",[...state.saved]);showResults()});
 $("#field-grid").addEventListener("click",e=>{const b=e.target.closest("[data-query]");if(b){$("#query").value=b.dataset.query;search();$("#discover").scrollIntoView({behavior:"smooth"})}});
 $("#export-saved").addEventListener("click",()=>{const blob=new Blob([JSON.stringify([...state.saved],null,2)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="learn-free-saved-ids.json";a.click();URL.revokeObjectURL(a.href)});
+const learningPlanForm=$("#learning-plan-form");
+if(learningPlanForm)learningPlanForm.addEventListener("submit",async e=>{
+e.preventDefault();
+const data=new FormData(e.currentTarget),status=$("#learning-plan-status"),result=$("#learning-plan-result");
+status.textContent=state.lang==="ar"?"جارٍ بناء مسار التعلم…":"Building your learning path…";
+result.hidden=true;
+try{
+const response=await fetch("/api/learning/plan",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({goal:String(data.get("goal")||""),level:String(data.get("level")||"beginner")})});
+const payload=await response.json();
+if(!response.ok)throw new Error(payload.error||"Could not create a learning plan.");
+result.innerHTML='<h3>'+esc(payload.title)+"</h3>"+'<p>'+esc(payload.note)+"</p>"+'<div class="coach-steps">'+payload.steps.map(step=>'<article class="coach-step"><small>'+esc(String(step.order).padStart(2,"0"))+"</small><b>"+esc(step.title)+"</b><a href='"+esc(safeHttpUrl(step.sourceUrl)||"#")+"' target='_blank' rel='noopener noreferrer'>"+(state.lang==="ar"?"افتح المصدر":"Open source")+" ↗</a></article>").join("")+"</div>";
+result.hidden=false;status.textContent=state.lang==="ar"?"تم إنشاء مسار أولي؛ اختر خطوة وابدأ.":"A starter path is ready; choose a step and begin.";
+}catch(error){status.textContent=state.lang==="ar"?`تعذر إنشاء المسار: ${error.message}`:`Could not create the plan: ${error.message}`}
+});
 const directoryForm=$("#directory-form");if(directoryForm)directoryForm.addEventListener("submit",searchDirectory);const directoryLoadMore=$("#directory-load-more");if(directoryLoadMore)directoryLoadMore.addEventListener("click",loadMoreDirectoryRecords);const directoryKind=$("#directory-kind"),directoryAffiliationWrap=$("#directory-affiliation-wrap");if(directoryKind&&directoryAffiliationWrap){const updateAffiliationVisibility=()=>{directoryAffiliationWrap.hidden=directoryKind.value!=="scientists"};directoryKind.addEventListener("change",updateAffiliationVisibility);updateAffiliationVisibility()}
 render();
 loadCommunityResources();
+loadAgentHighlights();
 if(storageUnavailable)$("#status").textContent=state.lang==="ar"?"تعذر الوصول إلى التخزين المحلي في هذا المتصفح.":"Browser storage is unavailable; saved data may not persist.";
 if("serviceWorker"in navigator&&location.protocol!=="file:")window.addEventListener("load",()=>navigator.serviceWorker.register("./service-worker.js").catch(error=>console.error("LEARN FREE offline support could not be enabled.",error)));
 })();
