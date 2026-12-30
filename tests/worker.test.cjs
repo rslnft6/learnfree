@@ -99,6 +99,30 @@ test("resource submissions accept only supported kinds and public HTTPS URLs", (
   assert.throws(() => cleanResourceSubmission({ title: "Open business course", type: "course", url: "https://user:pass@example.org/course" }), /HTTPS/);
 });
 
+test("search terms are normalized and saved for continuous learning", async () => {
+  const DB = database();
+  const response = await worker.fetch(makeRequest("/api/search/track", "POST", {
+    term: "  Quantum   Physics ",
+    lang: "en",
+    useful_results: 12,
+    free_links: 4
+  }), { DB });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.term, "quantum physics");
+  assert.ok(DB.calls.some(call =>
+    call.sql.includes("INSERT INTO popular_search_terms")
+    && call.values[0] === "quantum physics"
+  ));
+});
+
+test("popular search endpoint returns ranked terms", async () => {
+  const DB = database();
+  const response = await worker.fetch(makeRequest("/api/search/popular?lang=ar"), { DB });
+  assert.equal(response.status, 200);
+  assert.ok(Array.isArray((await response.json()).terms));
+});
+
 test("catalog coverage exposes source-index scope and limits", async () => {
   const DB = database();
   const response = await worker.fetch(makeRequest("/api/catalog/coverage"), { DB });
@@ -106,6 +130,9 @@ test("catalog coverage exposes source-index scope and limits", async () => {
   const coverage = await response.json();
   assert.equal(coverage.scope, "source-indexed catalog");
   assert.match(coverage.limits, /protected full text/);
+  assert.ok(Object.prototype.hasOwnProperty.call(coverage, "approvedWorks"));
+  assert.ok(Object.prototype.hasOwnProperty.call(coverage, "pendingWorks"));
+  assert.ok(Object.prototype.hasOwnProperty.call(coverage, "achievements"));
 });
 
 test("health reports the configured D1 binding", async () => {

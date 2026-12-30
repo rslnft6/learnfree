@@ -434,16 +434,35 @@ renderDirectoryCards(data);$("#directory-status").textContent=kind==="universiti
 async function loadMoreDirectoryRecords(){const loadMore=$("#directory-load-more"),cursor=state.directoryCursor,searchId=state.directorySearchId;if(!loadMore||!cursor||state.directoryLoading)return;state.directoryLoading=true;loadMore.disabled=true;const researchers=state.directoryPageType==="researchers";$("#directory-status").textContent=state.lang==="ar"?(researchers?"جارٍ تحميل صفحة أخرى من ملفات الباحثين…":"جارٍ تحميل صفحة أخرى من فهرس المؤسسات…"):(researchers?"Loading another page of researcher profiles…":"Loading another page of institutions…");try{const page=researchers?await searchOpenAlexAuthorPage(state.directoryResearcherQuery,state.directoryAffiliationId,cursor):await searchOpenAlexInstitutionPage(state.directoryInstitutionQuery,cursor);if(searchId!==state.directorySearchId)return;state.directoryInstitutionCount+=page.items.length;state.directoryCursor=page.nextCursor;renderDirectoryCards(page.items,true);loadMore.hidden=!state.directoryCursor;$("#directory-status").textContent=state.lang==="ar"?`عُرض ${state.directoryInstitutionCount} من ${state.directoryTotalCount.toLocaleString(state.lang)} سجلًا في OpenAlex حتى الآن؛ يمكن متابعة الصفحات المتاحة.`:`Showing ${state.directoryInstitutionCount} of ${state.directoryTotalCount.toLocaleString(state.lang)} OpenAlex records so far; continue through available pages.`}catch(error){if(searchId!==state.directorySearchId)return;$("#directory-status").textContent=state.lang==="ar"?`تعذّر تحميل الصفحة التالية: ${error.message}`:`Could not load the next page: ${error.message}`}finally{if(searchId===state.directorySearchId){state.directoryLoading=false;loadMore.disabled=false}}}
 function resultRelevance(result){const query=normalizeSearchText(state.query);if(!query)return 0;const terms=query.split(" ").filter(term=>term.length>1),title=normalizeSearchText(result.title),authors=normalizeSearchText(result.authors),abstract=normalizeSearchText(result.abstract);let score=title.includes(query)?12:0;for(const term of terms){score+=title.includes(term)?4:authors.includes(term)?2:abstract.includes(term)?1:0}return score}
 function compareRankedResults(a,b){return resultRelevance(b)-resultRelevance(a)||Number(Boolean(b.doi))-Number(Boolean(a.doi))||Number(b.open)-Number(a.open)||Number(b.year||0)-Number(a.year||0)}
+async function loadPopularSearches(){
+const container=$("#popular-searches");
+if(!container||location.protocol==="file:")return;
+try{
+const data=await getJSON(new URL(`/api/search/popular?lang=${encodeURIComponent(state.lang)}`,location.origin));
+const terms=(data.terms||[]).slice(0,12);
+container.innerHTML=terms.length
+?`<b>${state.lang==="ar"?"الأكثر بحثًا":"Most searched"}:</b>`+terms.map(item=>`<button type="button" data-popular-query="${esc(item.term)}">${esc(item.term)}</button>`).join("")
+:`<b>${state.lang==="ar"?"ابدأ بأول بحث علمي":"Start with a scientific search"}</b>`;
+}catch(error){container.replaceChildren()}
+}
 async function search(){
 const q=$("#query").value.trim();if(!q)return;state.query=q;const searchId=++state.searchId,type=$("#type").value,year=$("#year").value,only=$("#open-only").checked;$("#status").textContent=t("loading");$("#results").innerHTML='<div class="loading">'+t("loading")+'</div>';
 const jobs=[];if(type==="all"||type==="research")jobs.push(searchOpenAlex(q),searchCrossref(q),searchEurope(q),searchPubMed(q),searchOpenAIRE(q),searchHAL(q),searchArxiv(q),searchCommunity(q));if(type==="all"||type==="books")jobs.push(searchBooks(q),searchOpenAlexBooks(q));if(type==="all"||type==="data")jobs.push(searchDataCite(q),searchZenodo(q));if(type==="all"||type==="people")jobs.push(searchOpenAlexAuthors(q),searchWikidata(q));if(type==="all"||type==="universities")jobs.push(searchOpenAlexInstitutions(q));if(type==="all"||type==="heritage")jobs.push(searchWikidata(q));if(type==="all"||type==="books"||type==="heritage")jobs.push(searchInternetArchive(q));
 const settled=await Promise.allSettled(jobs);if(searchId!==state.searchId)return;const failed=settled.some(item=>item.status==="rejected"),seen=new Set();
 state.results=settled.filter(item=>item.status==="fulfilled").flatMap(item=>item.value).filter(item=>item.url&&item.title).filter(item=>{const key=normalizeSearchText(item.doi||item.title)||normalizeSearchText(item.id||item.url);if(!key)return true;if(seen.has(key))return false;seen.add(key);return true}).filter(item=>(!year||Number(item.year)>=Number(year))&&(!only||item.open));
 $("#status").textContent=type==="courses"?(state.lang==="ar"?"المقررات متاحة حاليًا عبر البحث المباشر في الكتالوجات أدناه.":"Course catalogs are available through the direct search links below."):(state.results.length+" "+t("count")+(failed?" · "+t("error"):""));showResults();$("#results").innerHTML+=renderProviderLinks(q,type)
+if(location.protocol!=="file:")fetch(new URL("/api/search/track",location.origin),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({term:q,lang:state.lang,useful_results:state.results.length,free_links:type==="courses"?6:0})}).catch(()=>{}).finally(()=>loadPopularSearches());
 }
 function showResults(){state.results.sort(compareRankedResults);if(!state.results.length){const message=$("#type").value==="courses"?(state.lang==="ar"?"لا يوجد فهرس مقررات موحّد متصل بعد؛ استخدم روابط الكتالوجات أدناه.":"No unified course catalog is connected yet; use the provider links below."):t("empty");$("#results").innerHTML='<div class="empty">'+message+'</div>';return}$("#results").innerHTML=state.results.map((r,i)=>'<article class="result"><div class="result-head"><span>'+esc(r.provider)+' · '+esc(r.type)+'</span><span>'+esc(r.year||"—")+'</span></div><h3><a href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">'+esc(r.title)+'</a></h3>'+(r.authors?'<p>'+esc(r.authors)+'</p>':'')+(r.abstract?'<p class="result-description">'+esc(r.abstract)+'</p>':!r.authors?'<p>'+t("noAbstract")+'</p>':'')+'<div class="result-meta"><span>'+(r.open?t("oa"):t("unknown"))+'</span>'+(r.doi?'<span>DOI: '+esc(r.doi)+'</span>':'')+'</div><div class="result-actions"><a href="'+esc(r.url)+'" target="_blank" rel="noopener noreferrer">'+t("open")+' ↗</a><button type="button" data-save="'+i+'">'+(state.saved.has(r.id)?t("saved"):t("save"))+'</button></div></article>').join("")}
 $("#search-form").addEventListener("submit",e=>{e.preventDefault();search()});
-$("#lang").addEventListener("click",()=>{const index=supportedLanguages.indexOf(state.lang);state.lang=supportedLanguages[(index+1)%supportedLanguages.length];writeStored("lf-lang",state.lang);render();if(state.query){showResults();$("#results").innerHTML+=renderProviderLinks(state.query)}});
+$("#lang").addEventListener("click",()=>{const index=supportedLanguages.indexOf(state.lang);state.lang=supportedLanguages[(index+1)%supportedLanguages.length];writeStored("lf-lang",state.lang);render();loadPopularSearches();if(state.query){showResults();$("#results").innerHTML+=renderProviderLinks(state.query)}});
+const popularSearches=$("#popular-searches");
+if(popularSearches)popularSearches.addEventListener("click",event=>{
+const button=event.target.closest("[data-popular-query]");
+if(!button)return;
+$("#query").value=button.dataset.popularQuery;
+search();
+});
 ["type","year","open-only"].forEach(id=>$("#"+id).addEventListener("change",()=>{if(state.query)search()}));
 $("#results").addEventListener("click",e=>{const b=e.target.closest("[data-save]");if(!b)return;const r=state.results[Number(b.dataset.save)];state.saved.has(r.id)?state.saved.delete(r.id):state.saved.add(r.id);writeStored("lf-saved",[...state.saved]);showResults()});
 $("#field-grid").addEventListener("click",e=>{const b=e.target.closest("[data-query]");if(b){$("#query").value=b.dataset.query;search();$("#discover").scrollIntoView({behavior:"smooth"})}});
@@ -494,6 +513,7 @@ render();
 loadCommunityResources();
 loadAgentHighlights();
 loadCatalogCoverage();
+loadPopularSearches();
 if(storageUnavailable)$("#status").textContent=state.lang==="ar"?"تعذر الوصول إلى التخزين المحلي في هذا المتصفح.":"Browser storage is unavailable; saved data may not persist.";
 if("serviceWorker"in navigator&&location.protocol!=="file:")window.addEventListener("load",()=>navigator.serviceWorker.register("./service-worker.js").catch(error=>console.error("LEARN FREE offline support could not be enabled.",error)));
 })();
