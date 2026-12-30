@@ -94,6 +94,27 @@ test("health reports the configured D1 binding", async () => {
   assert.deepEqual(await response.json(), { ok: true, service: "learnfree-api", database: "connected" });
 });
 
+test("members can register and receive a 30-day session without storing the passphrase", async () => {
+  const DB = database();
+  const response = await worker.fetch(makeRequest("/api/members/register", "POST", {
+    display_name: "Test Learner",
+    secret: "a-long-secret-passphrase",
+    language: "ar"
+  }), { DB });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.match(payload.token, /^[a-f0-9]{64}$/);
+  assert.equal(payload.member.display_name, "Test Learner");
+  assert.ok(DB.calls.some(call =>
+    call.sql.includes("INSERT INTO member_profiles")
+    && call.values.length === 4
+  ));
+  assert.ok(DB.calls.some(call =>
+    call.sql.includes("INSERT INTO member_sessions")
+    && call.values[0] !== payload.token
+  ));
+});
+
 test("learning plan gives goal-specific free source steps without storing goals", async () => {
   const DB = database();
   const response = await worker.fetch(makeRequest("/api/learning/plan", "POST", {

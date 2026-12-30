@@ -51,6 +51,8 @@ input,select,textarea{background:#080808}
 .honor-strip-track{display:flex;width:max-content;gap:36px;padding:10px 0;animation:honor-scroll 38s linear infinite}
 .honor-strip-track span{white-space:nowrap;font-size:12px;font-weight:750;letter-spacing:.01em}
 .honor-strip-track span::after{content:"◆";margin-inline-start:36px;color:var(--gold)}
+.honor-filter{display:flex;gap:10px;align-items:end;justify-content:center;flex-wrap:wrap;padding:10px 18px;border-top:1px solid #ffffff12}.honor-filter label{display:grid;gap:4px;color:var(--muted);font-size:11px}.honor-filter select,.honor-filter input{min-width:180px}.honor-filter button{margin-bottom:1px}
+.member-form{display:grid;grid-template-columns:minmax(180px,1fr) minmax(180px,1fr) auto;gap:10px;align-items:end;max-width:900px;margin-bottom:12px}.member-form label{display:grid;gap:5px;color:var(--muted);font-size:12px}.member-form [role=status]{grid-column:1/-1}@media(max-width:700px){.member-form{grid-template-columns:1fr}.member-form [role=status]{grid-column:auto}}
 @keyframes honor-scroll{to{transform:translateX(-50%)}}
 [dir="ltr"] .honor-strip-track{animation-direction:reverse}
 .role-grid,.ai-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}

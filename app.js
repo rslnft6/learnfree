@@ -249,12 +249,26 @@ const freeLearningPaths=[
 function renderFreeLearningPaths(){const container=$("#free-learning-paths");if(!container)return;container.innerHTML=freeLearningPaths.map(item=>'<article class="alternative-card"><h3>'+esc(state.lang==="ar"?item.title[1]:item.title[0])+'</h3><small>'+esc(state.lang==="ar"?"مواد مجانية من مصادرها الأصلية":"Free materials from original providers")+'</small><div class="alternative-links">'+item.links.map(link=>'<a href="'+esc(link[1])+'" target="_blank" rel="noopener noreferrer">'+esc(link[0])+' ↗</a>').join("")+'</div></article>').join("")}
 function renderResources(){const types={research:"Research",book:"Books",course:"Courses",dataset:"Data",scholar:"People",heritage:"Heritage"},extra=state.communityResources.map(item=>[item.title,item.description,item.url,types[item.kind]||"Courses","community"]);$("#resource-grid").innerHTML=resources.concat(extra).map(r=>'<a class="resource" href="'+esc(r[2])+'" target="_blank" rel="noopener noreferrer"><b>'+esc(r[0])+'</b><span>'+esc(state.lang==="ar"?(resourceDescriptionsAr[r[1]]||r[1]):r[1])+'</span><small>'+esc(state.lang==="ar"?t(r[3].toLowerCase()):r[3])+'</small>'+(r[4]==="community"?'<small>'+esc(state.lang==="ar"?"مصدر راجعه البشر وتحققت إتاحته المجانية":"Human-reviewed; free access verified")+'</small>':"")+'</a>').join("")}
 async function loadCommunityResources(){if(location.protocol==="file:")return;try{const data=await getJSON(new URL("/api/resources",location.origin));state.communityResources=(data.resources||[]).filter(item=>item&&typeof item.title==="string"&&typeof item.description==="string").map(item=>({title:item.title,url:safeHttpUrl(item.source_url),kind:item.kind,description:item.description})).filter(item=>item.url&&item.title.trim());renderResources()}catch(error){console.warn("LEARN FREE could not load community-reviewed resources.",error)}}
-async function loadAgentHighlights(){
+async function loadAgentHighlights(country="",institution=""){
 if(location.protocol==="file:")return;
 try{
-const data=await getJSON(new URL("/api/agents/highlights",location.origin));
+const endpoint=new URL("/api/agents/highlights",location.origin);
+if(country)endpoint.searchParams.set("country",country);
+if(institution)endpoint.searchParams.set("institution",institution);
+const data=await getJSON(endpoint);
 const track=document.querySelector(".honor-strip-track");
 if(!track)return;
+track.replaceChildren();
+const starter=(state.lang==="ar"?[
+"المجّد للعالِم العربي ابن الهيثم — اكتشافات البصريات والرياضيات",
+"مجدي يعقوب — مصر — جراحة القلب والعلوم الطبية",
+"محمد بن موسى الخوارزمي — العربيّة — علم الخوارزميات والجبر"
+]:[
+"Ibn al-Haytham — Optics and mathematics",
+"Magdi Yacoub — Egypt — Cardiac medicine",
+"Al-Khwarizmi — Mathematics and algorithms"
+]).map(text=>{const span=document.createElement("span");span.textContent=text;return span});
+track.append(...starter);
 const scholarItems=(data.scholars||[]).slice(0,16).map(s=>{
 const name=state.lang==="ar"&&s.name_ar?s.name_ar:s.name;
 const field=s.field?` — ${s.field}`:"";
@@ -366,8 +380,35 @@ const payload=await response.json();
 if(!response.ok)throw new Error(payload.error||"Could not create a learning plan.");
 result.innerHTML='<h3>'+esc(payload.title)+"</h3>"+'<p>'+esc(payload.note)+"</p>"+'<div class="coach-steps">'+payload.steps.map(step=>'<article class="coach-step"><small>'+esc(String(step.order).padStart(2,"0"))+"</small><b>"+esc(step.title)+"</b><a href='"+esc(safeHttpUrl(step.sourceUrl)||"#")+"' target='_blank' rel='noopener noreferrer'>"+(state.lang==="ar"?"افتح المصدر":"Open source")+" ↗</a></article>").join("")+"</div>";
 result.hidden=false;status.textContent=state.lang==="ar"?"تم إنشاء مسار أولي؛ اختر خطوة وابدأ.":"A starter path is ready; choose a step and begin.";
+const memberToken=sessionStorage.getItem("lf-member-token");
+if(memberToken){
+const saved=await fetch("/api/members/progress",{method:"POST",headers:{Authorization:"Bearer "+memberToken,"content-type":"application/json"},body:JSON.stringify({goal:String(data.get("goal")||""),level:String(data.get("level")||"beginner"),completed_steps:[]})});
+if(saved.ok)status.textContent=state.lang==="ar"?"تم إنشاء المسار وحفظ تقدّمك داخل حسابك.":"Your starter path and progress are saved.";
+}
 }catch(error){status.textContent=state.lang==="ar"?`تعذر إنشاء المسار: ${error.message}`:`Could not create the plan: ${error.message}`}
 });
+async function handleMemberForm(form,endpoint){
+form.addEventListener("submit",async event=>{
+event.preventDefault();
+const data=new FormData(event.currentTarget),statusNode=$("#member-status");
+statusNode.textContent=state.lang==="ar"?"جارٍ تجهيز الحساب…":"Preparing account…";
+try{
+const response=await fetch(endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({display_name:String(data.get("display_name")||""),secret:String(data.get("secret")||""),language:state.lang})});
+const payload=await response.json();
+if(!response.ok)throw new Error(payload.error||"Sign-in failed.");
+sessionStorage.setItem("lf-member-token",payload.token);
+const author=$("#message-form [name=author]");
+if(author&&!author.value)author.value=payload.member.display_name;
+statusNode.textContent=state.lang==="ar"?`تم الدخول كـ ${payload.member.display_name}. يمكن حفظ التقدم ودخول غرف النقاش.`:`Signed in as ${payload.member.display_name}. You can save progress and join discussions.`;
+event.currentTarget.reset();
+}catch(error){statusNode.textContent=state.lang==="ar"?`تعذر الدخول: ${error.message}`:`Sign-in failed: ${error.message}`}
+});
+}
+const memberRegister=$("#member-register-form"),memberLogin=$("#member-login-form");
+if(memberRegister)handleMemberForm(memberRegister,"/api/members/register");
+if(memberLogin)handleMemberForm(memberLogin,"/api/members/login");
+const honorFilter=$("#honor-filter-button");
+if(honorFilter)honorFilter.addEventListener("click",()=>loadAgentHighlights($("#honor-country")?.value||"",$("#honor-institution")?.value.trim()||""));
 const directoryForm=$("#directory-form");if(directoryForm)directoryForm.addEventListener("submit",searchDirectory);const directoryLoadMore=$("#directory-load-more");if(directoryLoadMore)directoryLoadMore.addEventListener("click",loadMoreDirectoryRecords);const directoryKind=$("#directory-kind"),directoryAffiliationWrap=$("#directory-affiliation-wrap");if(directoryKind&&directoryAffiliationWrap){const updateAffiliationVisibility=()=>{directoryAffiliationWrap.hidden=directoryKind.value!=="scientists"};directoryKind.addEventListener("change",updateAffiliationVisibility);updateAffiliationVisibility()}
 render();
 loadCommunityResources();

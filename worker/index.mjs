@@ -38,6 +38,26 @@ async function readJson(request) {
   try { return JSON.parse(text); } catch { throw new Error("Request body must be valid JSON."); }
 }
 
+async function sha256Text(value) {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function memberToken(request) {
+  return request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() || "";
+}
+
+async function requireMember(request, env) {
+  const token = memberToken(request);
+  if (!/^[a-f0-9]{64}$/i.test(token)) return null;
+  const sessionId = await sha256Text(token);
+  const session = await env.DB.prepare(
+    "SELECT s.member_id, p.display_name, p.language, p.goal, p.level FROM member_sessions s JOIN member_profiles p ON p.id = s.member_id WHERE s.id = ? AND s.expires_at > datetime('now')"
+  ).bind(sessionId).first();
+  return session || null;
+}
+
 function clientKey(request) {
   return request.headers.get("cf-connecting-ip")
     || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
@@ -216,9 +236,12 @@ function isModerator(request, env) {
 async function runAgentCycle(env, options = {}) {
   const started = Date.now();
   const topics = ["chemistry", "physics", "mathematics", "biology", "medicine", "astronomy", "computer science", "engineering"];
+  const countryCodes = ["US","GB","DE","FR","IT","ES","TR","EG","SA","AE","IQ","MA","DZ","TN","NG","GH","ZA","KE","UG","TZ","JP","CN","IN","PK","ID","MY","SG","AU","BR","MX","CA","SE","NL","CH","RU","UA","IR","JO","LB","SY","YE","SD","OM","QA","KW","BH","DZ"];
   const topic = topics[Math.floor(Date.now() / 21_600_000) % topics.length];
+  const countryCode = countryCodes[Math.floor(Date.now() / 3_600_000) % countryCodes.length];
   const report = {
     topic,
+    countryCode,
     discovered: 0,
     pending: 0,
     promoted: 0,
@@ -232,7 +255,7 @@ async function runAgentCycle(env, options = {}) {
   if (!options.scheduled || scheduledDiscoveryDue) {
     report.discoveryChecked = true;
     try {
-    const url = `https://api.openalex.org/authors?search=${encodeURIComponent(topic)}&per-page=5&sort=cited_by_count:desc&mailto=rslnft6@gmail.com`;
+    const url = `https://api.openalex.org/authors?search=${encodeURIComponent(topic)}&filter=last_known_institutions.country_code:${countryCode}&per-page=10&sort=cited_by_count:desc&mailto=rslnft6@gmail.com`;
     const response = await fetch(url, {
       headers: { "user-agent": "LEARN-FREE/1.0 (mailto:rslnft6@gmail.com)" }
     });
@@ -254,7 +277,7 @@ async function runAgentCycle(env, options = {}) {
       report.discovered++;
     }
 
-    const institutionUrl = `https://api.openalex.org/institutions?filter=type:education&per-page=10&sort=works_count:desc&mailto=rslnft6@gmail.com`;
+    const institutionUrl = `https://api.openalex.org/institutions?filter=type:education,country_code:${countryCode}&per-page=10&sort=works_count:desc&mailto=rslnft6@gmail.com`;
     const institutionResponse = await fetch(institutionUrl, {
       headers: { "user-agent": "LEARN-FREE/1.0 (mailto:rslnft6@gmail.com)" }
     });
@@ -401,6 +424,79 @@ async function handleApi(request, env, url) {
     if (abuseCheck(request, "learning-plan", 10)) return json(learningPlan(goal, level));
     return error("Too many plan requests. Please wait before trying again.", 429);
   }
+  if (url.pathname === "/api/members/register" && request.method === "POST") {
+    let data;
+    try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+    const displayName = trim(data?.display_name);
+    const secret = trim(data?.secret);
+    const language = ["ar","en","de","fr","es","it","tr","ur","hi","id","zh"].includes(trim(data?.language)) ? trim(data.language) : "ar";
+    if (displayName.length < 2 || displayName.length > 48) return error("Display name must be between 2 and 48 characters.");
+    if (secret.length < 8 || secret.length > 128) return error("Passphrase must be between 8 and 128 characters.");
+    const secretHash = await sha256Text(secret);
+    const existing = await env.DB.prepare("SELECT id FROM member_profiles WHERE lower(display_name) = lower(?)").bind(displayName).first();
+    if (existing) return error("This display name is already registered.", 409);
+    const memberId = crypto.randomUUID();
+    await env.DB.prepare(
+      "INSERT INTO member_profiles (id, display_name, language, secret_hash) VALUES (?, ?, ?, ?)"
+    ).bind(memberId, displayName, language, secretHash).run();
+    const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
+    const token = [...tokenBytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
+    const sessionId = await sha256Text(token);
+    await env.DB.prepare(
+      "INSERT INTO member_sessions (id, member_id, expires_at) VALUES (?, ?, datetime('now', '+30 days'))"
+    ).bind(sessionId, memberId).run();
+    return json({ token, member: { id: memberId, display_name: displayName, language } });
+  }
+  if (url.pathname === "/api/members/login" && request.method === "POST") {
+    let data;
+    try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+    const displayName = trim(data?.display_name);
+    const secret = trim(data?.secret);
+    if (!displayName || !secret) return error("Display name and passphrase are required.");
+    const secretHash = await sha256Text(secret);
+    const member = await env.DB.prepare(
+      "SELECT id, display_name, language FROM member_profiles WHERE lower(display_name) = lower(?) AND secret_hash = ?"
+    ).bind(displayName, secretHash).first();
+    if (!member) return error("Invalid display name or passphrase.", 401);
+    const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
+    const token = [...tokenBytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
+    const sessionId = await sha256Text(token);
+    await env.DB.prepare(
+      "INSERT INTO member_sessions (id, member_id, expires_at) VALUES (?, ?, datetime('now', '+30 days'))"
+    ).bind(sessionId, member.id).run();
+    return json({ token, member });
+  }
+  if (url.pathname === "/api/members/me" && request.method === "GET") {
+    const member = await requireMember(request, env);
+    if (!member) return error("Sign in required.", 401);
+    const progress = await env.DB.prepare(
+      "SELECT goal, level, completed_steps, updated_at FROM learning_progress WHERE member_id = ?"
+    ).bind(member.member_id).first();
+    return json({ member: { id: member.member_id, display_name: member.display_name, language: member.language }, progress: progress || null });
+  }
+  if (url.pathname === "/api/members/progress" && ["GET","POST"].includes(request.method)) {
+    const member = await requireMember(request, env);
+    if (!member) return error("Sign in required.", 401);
+    if (request.method === "GET") {
+      const progress = await env.DB.prepare(
+        "SELECT goal, level, completed_steps, updated_at FROM learning_progress WHERE member_id = ?"
+      ).bind(member.member_id).first();
+      return json({ progress: progress || { goal: "", level: "beginner", completed_steps: "[]" } });
+    }
+    let data;
+    try { data = await readJson(request); } catch (cause) { return error(cause.message); }
+    const goal = trim(data?.goal).slice(0, 160);
+    const level = ["beginner","intermediate","advanced"].includes(trim(data?.level)) ? trim(data.level) : "beginner";
+    let completed = [];
+    if (Array.isArray(data?.completed_steps)) completed = data.completed_steps.slice(0, 50).map(step => trim(String(step)).slice(0, 160));
+    await env.DB.prepare(
+      "INSERT INTO learning_progress (member_id, goal, level, completed_steps, updated_at) VALUES (?, ?, ?, ?, datetime('now')) ON CONFLICT(member_id) DO UPDATE SET goal = excluded.goal, level = excluded.level, completed_steps = excluded.completed_steps, updated_at = excluded.updated_at"
+    ).bind(member.member_id, goal, level, JSON.stringify(completed)).run();
+    await env.DB.prepare(
+      "UPDATE member_profiles SET goal = ?, level = ?, updated_at = datetime('now') WHERE id = ?"
+    ).bind(goal, level, member.member_id).run();
+    return json({ saved: true, progress: { goal, level, completed_steps: JSON.stringify(completed) } });
+  }
   if (url.pathname === "/api/agents/marketing" && request.method === "GET") {
     const [sourceCount, scholarCount, institutionCount, recentRuns] = await Promise.all([
       env.DB.prepare("SELECT count(*) AS count FROM sources").first(),
@@ -428,13 +524,38 @@ async function handleApi(request, env, url) {
     });
   }
   if (url.pathname === "/api/agents/highlights" && request.method === "GET") {
+    const country = trim(url.searchParams.get("country")).slice(0, 80);
+    const institution = trim(url.searchParams.get("institution")).slice(0, 120);
+    const countryAliases = {
+      EG:["EG","Egypt","مصر"], SA:["SA","Saudi Arabia","السعودية"], AE:["AE","United Arab Emirates","الإمارات"],
+      IQ:["IQ","Iraq","العراق"], MA:["MA","Morocco","المغرب"], TN:["TN","Tunisia","تونس"], DZ:["DZ","Algeria","الجزائر"],
+      JO:["JO","Jordan","الأردن"], US:["US","United States","USA"], GB:["GB","United Kingdom","UK"],
+      FR:["FR","France"], DE:["DE","Germany"], IT:["IT","Italy"], ES:["ES","Spain"], TR:["TR","Türkiye","Turkey"],
+      IN:["IN","India"], CN:["CN","China"], JP:["JP","Japan"], BR:["BR","Brazil"], AU:["AU","Australia"]
+    };
+    let scholarQuery = "SELECT id, name, name_ar, field, country, works_count, citations_count, openalex_id FROM scholars";
+    const scholarValues = [];
+    if (country) {
+      const aliases = countryAliases[country] || [country];
+      scholarQuery += " WHERE " + aliases.map(() => "lower(country) = lower(?)").join(" OR ");
+      scholarValues.push(...aliases);
+    }
+    scholarQuery += " ORDER BY CASE WHEN featured = 1 THEN 0 ELSE 1 END, citations_count DESC, works_count DESC LIMIT 50";
+    let institutionQuery = "SELECT id, name, name_ar, country, city, website, openalex_id FROM universities";
+    const institutionValues = [];
+    if (institution) {
+      institutionQuery += " WHERE lower(name) LIKE lower(?) OR lower(name_ar) LIKE lower(?)";
+      institutionValues.push(`%${institution}%`, `%${institution}%`);
+    }
+    institutionQuery += " ORDER BY updated_at DESC LIMIT 30";
     const [scholars, institutions, sources] = await Promise.all([
-      env.DB.prepare("SELECT id, name, name_ar, field, country, works_count, citations_count, openalex_id FROM scholars ORDER BY CASE WHEN featured = 1 THEN 0 ELSE 1 END, citations_count DESC, works_count DESC LIMIT 30").all(),
-      env.DB.prepare("SELECT id, name, name_ar, country, city, website, openalex_id FROM universities ORDER BY updated_at DESC LIMIT 20").all(),
+      scholarValues.length ? env.DB.prepare(scholarQuery).bind(...scholarValues).all() : env.DB.prepare(scholarQuery).all(),
+      institutionValues.length ? env.DB.prepare(institutionQuery).bind(...institutionValues).all() : env.DB.prepare(institutionQuery).all(),
       env.DB.prepare("SELECT id, name, name_ar, url, kind, description, description_ar FROM sources ORDER BY kind, name LIMIT 100").all()
     ]);
     return json({
       updatedAt: new Date().toISOString(),
+      filters: { country: country || null, institution: institution || null },
       scholars: scholars.results || [],
       institutions: institutions.results || [],
       sources: sources.results || []
