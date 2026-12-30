@@ -319,6 +319,16 @@ const freeLearningPaths=[
 function renderFreeLearningPaths(){const container=$("#free-learning-paths");if(!container)return;container.innerHTML=freeLearningPaths.map(item=>'<article class="alternative-card"><h3>'+esc(state.lang==="ar"?item.title[1]:item.title[0])+'</h3><small>'+esc(state.lang==="ar"?"مواد مجانية من مصادرها الأصلية":"Free materials from original providers")+'</small><div class="alternative-links">'+item.links.map(link=>'<a href="'+esc(link[1])+'" target="_blank" rel="noopener noreferrer">'+esc(link[0])+' ↗</a>').join("")+'</div></article>').join("")}
 function renderResources(){const types={research:"Research",book:"Books",course:"Courses",dataset:"Data",scholar:"People",heritage:"Heritage"},extra=state.communityResources.map(item=>[item.title,item.description,item.url,types[item.kind]||"Courses","community"]);$("#resource-grid").innerHTML=resources.concat(extra).map(r=>'<a class="resource" href="'+esc(r[2])+'" target="_blank" rel="noopener noreferrer"><b>'+esc(r[0])+'</b><span>'+esc(state.lang==="ar"?(resourceDescriptionsAr[r[1]]||r[1]):r[1])+'</span><small>'+esc(state.lang==="ar"?t(r[3].toLowerCase()):r[3])+'</small>'+(r[4]==="community"?'<small>'+esc(state.lang==="ar"?"مصدر راجعه البشر وتحققت إتاحته المجانية":"Human-reviewed; free access verified")+'</small>':"")+'</a>').join("")}
 async function loadCommunityResources(){if(location.protocol==="file:")return;try{const data=await getJSON(new URL("/api/resources",location.origin));state.communityResources=(data.resources||[]).filter(item=>item&&typeof item.title==="string"&&typeof item.description==="string").map(item=>({title:item.title,url:safeHttpUrl(item.source_url),kind:item.kind,description:item.description})).filter(item=>item.url&&item.title.trim());renderResources()}catch(error){console.warn("LEARN FREE could not load community-reviewed resources.",error)}}
+async function loadCatalogCoverage(){
+if(location.protocol==="file:")return;
+try{
+const data=await getJSON(new URL("/api/catalog/coverage",location.origin));
+const status=$("#directory-status");
+if(status)status.textContent=state.lang==="ar"
+?`الفهرس المصدرّي: ${Number(data.universities||0).toLocaleString("ar")} جامعة، ${Number(data.scholars||0).toLocaleString("ar")} عالمًا، ${Number(data.sources||0).toLocaleString("ar")} مصدرًا، و${Number(data.officialCatalogLinks||0).toLocaleString("ar")} رابطًا للكتالوجات الرسمية.`
+:`Source-indexed catalog: ${Number(data.universities||0).toLocaleString("en")} institutions, ${Number(data.scholars||0).toLocaleString("en")} scholars, ${Number(data.sources||0).toLocaleString("en")} sources, and ${Number(data.officialCatalogLinks||0).toLocaleString("en")} official catalog links.`;
+}catch(error){console.warn("LEARN FREE could not load catalog coverage.",error)}
+}
 async function loadAgentHighlights(country="",institution=""){
 if(location.protocol==="file:")return;
 try{
@@ -483,6 +493,7 @@ const directoryForm=$("#directory-form");if(directoryForm)directoryForm.addEvent
 render();
 loadCommunityResources();
 loadAgentHighlights();
+loadCatalogCoverage();
 if(storageUnavailable)$("#status").textContent=state.lang==="ar"?"تعذر الوصول إلى التخزين المحلي في هذا المتصفح.":"Browser storage is unavailable; saved data may not persist.";
 if("serviceWorker"in navigator&&location.protocol!=="file:")window.addEventListener("load",()=>navigator.serviceWorker.register("./service-worker.js").catch(error=>console.error("LEARN FREE offline support could not be enabled.",error)));
 })();

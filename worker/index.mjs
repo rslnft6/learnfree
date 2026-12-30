@@ -277,7 +277,7 @@ async function runAgentCycle(env, options = {}) {
       report.discovered++;
     }
 
-    const institutionUrl = `https://api.openalex.org/institutions?filter=type:education,country_code:${countryCode}&per-page=10&sort=works_count:desc&mailto=rslnft6@gmail.com`;
+    const institutionUrl = `https://api.openalex.org/institutions?filter=type:education,country_code:${countryCode}&per-page=100&sort=works_count:desc&mailto=rslnft6@gmail.com`;
     const institutionResponse = await fetch(institutionUrl, {
       headers: { "user-agent": "LEARN-FREE/1.0 (mailto:rslnft6@gmail.com)" }
     });
@@ -300,7 +300,15 @@ async function runAgentCycle(env, options = {}) {
         institution.id || "",
         "Source index: OpenAlex education institution record."
       ).run();
-      if (result.meta?.changes) report.institutionsAdded++;
+      if (result.meta?.changes) {
+        report.institutionsAdded++;
+        const officialUrl = trim(institution.homepage_url);
+        if (/^https?:\/\//i.test(officialUrl)) {
+          await env.DB.prepare(
+            "INSERT OR IGNORE INTO university_catalog_links (university_id, url, label, kind, source, verified) VALUES (?, ?, 'Official university catalog and homepage', 'catalog', 'openalex-homepage', 0)"
+          ).bind(id, officialUrl).run();
+        }
+      }
     }
     } catch (cause) {
       report.failures.push(String(cause?.message || cause).slice(0, 160));
@@ -523,6 +531,24 @@ async function handleApi(request, env, url) {
       recentRuns: recentRuns.results || []
     });
   }
+  if (url.pathname === "/api/catalog/coverage" && request.method === "GET") {
+    const [universities, scholars, sources, catalogLinks, syncState] = await Promise.all([
+      env.DB.prepare("SELECT count(*) AS count FROM universities").first(),
+      env.DB.prepare("SELECT count(*) AS count FROM scholars").first(),
+      env.DB.prepare("SELECT count(*) AS count FROM sources").first(),
+      env.DB.prepare("SELECT count(*) AS count FROM university_catalog_links").first(),
+      env.DB.prepare("SELECT source, cursor, page_count, record_count, last_synced_at, last_error FROM catalog_sync_state").all()
+    ]);
+    return json({
+      scope: "source-indexed catalog",
+      universities: universities?.count || 0,
+      scholars: scholars?.count || 0,
+      sources: sources?.count || 0,
+      officialCatalogLinks: catalogLinks?.count || 0,
+      limits: "Institution hierarchies and protected full text are not copied unless an official free source and rights are verified.",
+      sync: syncState.results || []
+    });
+  }
   if (url.pathname === "/api/agents/highlights" && request.method === "GET") {
     const country = trim(url.searchParams.get("country")).slice(0, 80);
     const institution = trim(url.searchParams.get("institution")).slice(0, 120);
@@ -577,6 +603,28 @@ async function handleApi(request, env, url) {
   if (url.pathname === "/api/admin/agents/run" && request.method === "POST") {
     if (!isModerator(request, env)) return error("Moderator authorization required.", 401);
     return json(await runAgentCycle(env));
+  }
+  const universityCatalogMatch = url.pathname.match(/^\/api\/universities\/([^/]+)\/catalog$/);
+  if (universityCatalogMatch && request.method === "GET") {
+    const universityId = decodeURIComponent(universityCatalogMatch[1]);
+    const university = await env.DB.prepare(
+      "SELECT id, name, name_ar, country, city, website, openalex_id, description FROM universities WHERE id = ?"
+    ).bind(universityId).first();
+    if (!university) return error("University not found.", 404);
+    const [links, content] = await Promise.all([
+      env.DB.prepare(
+        "SELECT url, label, kind, source, verified, updated_at FROM university_catalog_links WHERE university_id = ? ORDER BY kind, label"
+      ).bind(universityId).all(),
+      env.DB.prepare(
+        "SELECT id, title, title_ar, kind, url, author, license, access_tier, free_access_confirmed FROM university_content WHERE university_id = ? ORDER BY kind, title LIMIT 500"
+      ).bind(universityId).all()
+    ]);
+    return json({
+      university,
+      links: links.results || [],
+      content: content.results || [],
+      note: "Content links are provider-hosted; LEARN FREE does not copy protected full text."
+    });
   }
   if (request.method === "GET" && url.pathname === "/api/rooms") {
     const { results } = await env.DB.prepare(

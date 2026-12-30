@@ -99,6 +99,15 @@ test("resource submissions accept only supported kinds and public HTTPS URLs", (
   assert.throws(() => cleanResourceSubmission({ title: "Open business course", type: "course", url: "https://user:pass@example.org/course" }), /HTTPS/);
 });
 
+test("catalog coverage exposes source-index scope and limits", async () => {
+  const DB = database();
+  const response = await worker.fetch(makeRequest("/api/catalog/coverage"), { DB });
+  assert.equal(response.status, 200);
+  const coverage = await response.json();
+  assert.equal(coverage.scope, "source-indexed catalog");
+  assert.match(coverage.limits, /protected full text/);
+});
+
 test("health reports the configured D1 binding", async () => {
   const DB = database();
   const response = await worker.fetch(makeRequest("/api/health"), { DB });
