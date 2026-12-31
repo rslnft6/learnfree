@@ -636,6 +636,57 @@ async function researchEvidenceAgent(query, lang) {
     }));
   })());
 
+  jobs.push((async () => {
+    const endpoint = new URL("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi");
+    endpoint.searchParams.set("db", "pubmed");
+    endpoint.searchParams.set("term", text);
+    endpoint.searchParams.set("retmode", "json");
+    endpoint.searchParams.set("retmax", "8");
+    const searchResponse = await fetch(endpoint);
+    if (!searchResponse.ok) throw new Error(`PubMed search returned ${searchResponse.status}`);
+    const searchData = await searchResponse.json();
+    const ids = searchData.esearchresult?.idlist || [];
+    if (!ids.length) return [];
+    const summaryEndpoint = new URL("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi");
+    summaryEndpoint.searchParams.set("db", "pubmed");
+    summaryEndpoint.searchParams.set("id", ids.join(","));
+    summaryEndpoint.searchParams.set("retmode", "json");
+    const summaryResponse = await fetch(summaryEndpoint);
+    if (!summaryResponse.ok) throw new Error(`PubMed summary returned ${summaryResponse.status}`);
+    const summary = await summaryResponse.json();
+    return ids.map(id => summary.result?.[id]).filter(Boolean).map(work => ({
+      id: trim(work.uid),
+      title: trim(work.title),
+      year: Number(String(work.pubdate || "").match(/\b(?:19|20)\d{2}\b/)?.[0] || 0) || null,
+      authors: (work.authors || []).map(item => trim(item.name)).filter(Boolean).slice(0, 5),
+      doi: trim(work.articleids?.find(item => item.idtype === "doi")?.value),
+      open_access: true,
+      citations: 0,
+      url: `https://pubmed.ncbi.nlm.nih.gov/${trim(work.uid)}/`,
+      source: "PubMed"
+    }));
+  })());
+
+  jobs.push((async () => {
+    const endpoint = new URL("https://api.datacite.org/dois");
+    endpoint.searchParams.set("query", text);
+    endpoint.searchParams.set("page[size]", "6");
+    const response = await fetch(endpoint);
+    if (!response.ok) throw new Error(`DataCite returned ${response.status}`);
+    const data = await response.json();
+    return (data.data || []).map(work => ({
+      id: trim(work.id),
+      title: trim(work.attributes?.titles?.[0]?.title),
+      year: Number(work.attributes?.publicationYear || 0) || null,
+      authors: (work.attributes?.creators || []).map(item => trim(item.name)).filter(Boolean).slice(0, 5),
+      doi: trim(work.attributes?.doi),
+      open_access: true,
+      citations: Number(work.attributes?.citationCount || 0),
+      url: trim(work.attributes?.url) || `https://doi.org/${trim(work.attributes?.doi)}`,
+      source: "DataCite"
+    }));
+  })());
+
   const settled = await Promise.allSettled(jobs);
   const raw = settled.filter(item => item.status === "fulfilled").flatMap(item => item.value);
   const seen = new Set();

@@ -305,6 +305,9 @@ test("the unified search expands topics and explains ranking", () => {
   assert.match(app, /ranking-reason/);
   assert.match(app, /hiddenType\.value="all"/);
   assert.match(app, /search\(\)/);
+  assert.match(app, /free-first search|مجاني أولًا/);
+  assert.match(app, /astronomy/);
+  assert.match(app, /nuclear/);
   assert.match(styles, /\.ranking-reason/);
 });
 

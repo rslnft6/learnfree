@@ -245,6 +245,52 @@ async function retrieveResearchEvidence(prompt) {
       source: "Zenodo"
     }));
   })());
+  jobs.push((async () => {
+    const endpoint = new URL("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi");
+    endpoint.searchParams.set("db", "pubmed");
+    endpoint.searchParams.set("term", prompt);
+    endpoint.searchParams.set("retmode", "json");
+    endpoint.searchParams.set("retmax", "8");
+    const response = await fetch(endpoint);
+    if (!response.ok) return [];
+    const searchData = await response.json();
+    const ids = searchData.esearchresult?.idlist || [];
+    if (!ids.length) return [];
+    const summaryEndpoint = new URL("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi");
+    summaryEndpoint.searchParams.set("db", "pubmed");
+    summaryEndpoint.searchParams.set("id", ids.join(","));
+    summaryEndpoint.searchParams.set("retmode", "json");
+    const summaryResponse = await fetch(summaryEndpoint);
+    if (!summaryResponse.ok) return [];
+    const summary = await summaryResponse.json();
+    return ids.map(id => summary.result?.[id]).filter(Boolean).map(work => ({
+      id: work.uid || "", title: cleanAssistantText(work.title),
+      year: Number(String(work.pubdate || "").match(/\b(?:19|20)\d{2}\b/)?.[0] || 0) || null,
+      authors: (work.authors || []).map(item => item.name).filter(Boolean).slice(0, 5),
+      doi: String(work.articleids?.find(item => item.idtype === "doi")?.value || ""),
+      open_access: true,
+      citations: 0,
+      url: `https://pubmed.ncbi.nlm.nih.gov/${work.uid}/`,
+      source: "PubMed"
+    }));
+  })());
+  jobs.push((async () => {
+    const endpoint = new URL("https://api.datacite.org/dois");
+    endpoint.searchParams.set("query", prompt);
+    endpoint.searchParams.set("page[size]", "6");
+    const response = await fetch(endpoint);
+    if (!response.ok) return [];
+    const data = await response.json();
+    return (data.data || []).map(work => ({
+      id: work.id || "", title: cleanAssistantText(work.attributes?.titles?.[0]?.title),
+      year: Number(work.attributes?.publicationYear || 0) || null,
+      authors: (work.attributes?.creators || []).map(item => item.name).filter(Boolean).slice(0, 5),
+      doi: work.attributes?.doi || "", open_access: true,
+      citations: Number(work.attributes?.citationCount || 0),
+      url: work.attributes?.url || (work.attributes?.doi ? `https://doi.org/${work.attributes.doi}` : ""),
+      source: "DataCite"
+    }));
+  })());
   const groups = await Promise.allSettled(jobs);
   const raw = groups.filter(item => item.status === "fulfilled").flatMap(item => item.value);
   const seen = new Set();

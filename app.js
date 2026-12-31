@@ -299,7 +299,7 @@ Object.assign(dict.ar,{
   coachSubmit:"إنشاء مسار التعلم",
   smartLearningEyebrow:"اكتشف تعلمًا مجانيًا",
   smartLearningTitle:"تعلّم أي شيء. اكتشف كل شيء.",
-  smartLearningLead:"اكتب هدفك، وسنقترح لك الدروس والفيديوهات والمسار الأسهل للبدء.",
+  smartLearningLead:"ابحث في المعرفة العلمية والتقنية والثقافية؛ نرتب المجاني والمفتوح أولًا ونوضح ما كان مدفوعًا أو غير متحقق.",
   smartLearningSearchLabel:"موضوع التعلم",
   smartLearningSubmit:"اعثر على مسار مجاني",
   smartLearningLevel:"مستوى البداية",
@@ -333,7 +333,7 @@ Object.assign(dict.en,{
   coachSubmit:"Create learning plan",
   smartLearningEyebrow:"Discover free learning",
   smartLearningTitle:"Learn anything. Explore everything.",
-  smartLearningLead:"Enter your goal and get the easiest free lessons, videos, and learning route to begin.",
+  smartLearningLead:"Search science, technology and culture; we prioritize free and open records and clearly mark paid or unverified access.",
   smartLearningSearchLabel:"Learning topic",
   smartLearningSubmit:"Find a free path",
   smartLearningLevel:"Starting level",
@@ -467,6 +467,18 @@ renderDirectoryCards(data);$("#directory-status").textContent=kind==="universiti
 async function loadMoreDirectoryRecords(){const loadMore=$("#directory-load-more"),cursor=state.directoryCursor,searchId=state.directorySearchId;if(!loadMore||!cursor||state.directoryLoading)return;state.directoryLoading=true;loadMore.disabled=true;const researchers=state.directoryPageType==="researchers";$("#directory-status").textContent=state.lang==="ar"?(researchers?"جارٍ تحميل صفحة أخرى من ملفات الباحثين…":"جارٍ تحميل صفحة أخرى من فهرس المؤسسات…"):(researchers?"Loading another page of researcher profiles…":"Loading another page of institutions…");try{const page=researchers?await searchOpenAlexAuthorPage(state.directoryResearcherQuery,state.directoryAffiliationId,cursor):await searchOpenAlexInstitutionPage(state.directoryInstitutionQuery,cursor);if(searchId!==state.directorySearchId)return;state.directoryInstitutionCount+=page.items.length;state.directoryCursor=page.nextCursor;renderDirectoryCards(page.items,true);loadMore.hidden=!state.directoryCursor;$("#directory-status").textContent=state.lang==="ar"?`عُرض ${state.directoryInstitutionCount} من ${state.directoryTotalCount.toLocaleString(state.lang)} سجلًا في OpenAlex حتى الآن؛ يمكن متابعة الصفحات المتاحة.`:`Showing ${state.directoryInstitutionCount} of ${state.directoryTotalCount.toLocaleString(state.lang)} OpenAlex records so far; continue through available pages.`}catch(error){if(searchId!==state.directorySearchId)return;$("#directory-status").textContent=state.lang==="ar"?`تعذّر تحميل الصفحة التالية: ${error.message}`:`Could not load the next page: ${error.message}`}finally{if(searchId===state.directorySearchId){state.directoryLoading=false;loadMore.disabled=false}}}
 function expandSearchQuery(query){
 const text=normalizeSearchText(query);
+const scientificAliases={
+"astronomy":["astronomy","astronomical","فلك","علوم الفلك","space"],
+"geology":["geology","جيولوجيا","earth science","علوم الأرض"],
+"nuclear":["nuclear","نووي","atomic","ذري"],
+"surgery":["surgery","جراحة","operative"],
+"philosophy":["philosophy","فلسفة","ethics","أخلاق"],
+"law":["law","قانون","constitutional","international law"],
+"linguistics":["linguistics","لسانيات","language science"],
+"psychology":["psychology","علم النفس","cognitive"],
+"economics":["economics","economy","اقتصاد","تمويل"],
+"education":["education","تعليم","pedagogy","تربية"]
+};
 const aliases={
 "computer science":["computer science","computing","برمجة","برمج","حاسوب","ذكاء اصطناعي"],
 "physics":["physics","فيزياء","quantum","mechanics"],
@@ -477,7 +489,8 @@ const aliases={
 "artificial intelligence":["artificial intelligence","machine learning","ai","ذكاء اصطناعي","تعلم الآلة"],
 "business":["business","management","أعمال","إدارة","ريادة"]
 };
-for(const [english,terms] of Object.entries(aliases)){
+const combinedAliases={...aliases,...scientificAliases};
+for(const [english,terms] of Object.entries(combinedAliases)){
 if(terms.some(term=>text.includes(normalizeSearchText(term))))return `${query} ${english}`;
 }
 return query;
@@ -554,7 +567,7 @@ async function loadSmartLearningSuggestions(query,submit=false){
         <small>${esc(match.score>0?(state.lang==="ar"?"أفضل مصدر مطبق":"Top matched source"):(state.lang==="ar"?"مصدر مجاني":"Free source"))}</small>
       </a>`).join("");
     $("#smart-learning-status").textContent=matches.length
-      ?(state.lang==="ar"?`تم اقتراح ${matches.length} مصادر أصلية مجانية للبحث والتعلم.`:`Suggested ${matches.length} original free-learning sources.`)
+      ?(state.lang==="ar"?`بحث مجاني أولًا: ${matches.length} مصادر أصلية، مع نتائج علمية وبيانات إضافية في المحرك الموحد.`:`Free-first search: ${matches.length} original sources, plus scientific records and datasets from the unified engine.`)
       :(state.lang==="ar"?"جرّب كلمات أبسط مثل البرمجة أو الفيزياء.":"Try a simpler topic such as programming or physics.");
   }catch(error){
     const fallbackSources=[
@@ -606,6 +619,7 @@ async function loadSmartLearningSuggestions(query,submit=false){
 }
 async function search(){
 const q=$("#query").value.trim();if(!q)return;state.query=q;const searchId=++state.searchId,type=$("#type").value,year=$("#year").value,only=$("#open-only").checked;$("#status").textContent=t("loading");$("#results").innerHTML='<div class="loading">'+t("loading")+'</div>';
+$("#status").dataset.freeScope="true";
 const expanded=expandSearchQuery(q);
 const jobs=[];if(type==="all"||type==="research")jobs.push(searchOpenAlex(expanded),searchCrossref(expanded),searchEurope(expanded),searchPubMed(expanded),searchOpenAIRE(expanded),searchHAL(expanded),searchArxiv(expanded),searchCommunity(q));if(type==="all"||type==="books")jobs.push(searchBooks(expanded),searchOpenAlexBooks(expanded));if(type==="all"||type==="courses")jobs.push(searchLearningSources(q));if(type==="all"||type==="data")jobs.push(searchDataCite(expanded),searchZenodo(expanded));if(type==="all"||type==="people")jobs.push(searchOpenAlexAuthors(expanded),searchWikidata(expanded));if(type==="all"||type==="universities")jobs.push(searchOpenAlexInstitutions(expanded));if(type==="all"||type==="heritage")jobs.push(searchWikidata(expanded));if(type==="all"||type==="books"||type==="heritage")jobs.push(searchInternetArchive(expanded));
 const settled=await Promise.allSettled(jobs);if(searchId!==state.searchId)return;const failed=settled.some(item=>item.status==="rejected"),seen=new Set();

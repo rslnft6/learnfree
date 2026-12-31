@@ -93,6 +93,16 @@ test("research evidence agent retrieves source records without judging science",
   }
 });
 
+test("research evidence agent combines several open research providers", () => {
+  const workerText = fs.readFileSync(path.join(__dirname, "..", "worker/index.mjs"), "utf8");
+  assert.match(workerText, /api\.openalex\.org\/works/);
+  assert.match(workerText, /api\.crossref\.org\/works/);
+  assert.match(workerText, /europepmc\/webservices\/rest\/search/);
+  assert.match(workerText, /zenodo\.org\/api\/records/);
+  assert.match(workerText, /eutils\.ncbi\.nlm\.nih\.gov/);
+  assert.match(workerText, /api\.datacite\.org\/dois/);
+});
+
 test("metadata assistant reports completeness without judging research quality", () => {
   const submission = cleanSubmission({
     title: "A sufficiently complete paper title",
