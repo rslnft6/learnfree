@@ -264,6 +264,20 @@ test("the honor strip uses source-linked scholar and institution records", () =>
   assert.match(styles, /\.honor-strip-track a/);
 });
 
+test("search results use canonical deduplication and readable source cards", () => {
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const styles = fs.readFileSync(path.join(root, "styles.css"), "utf8");
+  const entry = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  assert.match(app, /canonicalResultUrl/);
+  assert.match(app, /cleanProviderText/);
+  assert.match(app, /doi:\$\{doi\}/);
+  assert.match(app, /<article class="result" dir="auto"/);
+  assert.match(app, /result-provider/);
+  assert.match(styles, /unicode-bidi:plaintext/);
+  assert.match(styles, /overflow-wrap:anywhere/);
+  assert.match(entry, /<h1 id="headline"/);
+});
+
 test("the learning-source agent exposes ranked course and video matches", () => {
   const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
   const worker = fs.readFileSync(path.join(root, "worker/index.mjs"), "utf8");
