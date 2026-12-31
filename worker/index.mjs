@@ -544,12 +544,62 @@ function learningPlan(goal, level) {
   };
 }
 
+async function researchEvidenceAgent(query, lang) {
+  const text = trim(query).slice(0, 240);
+  if (text.length < 3) return { evidence: [], disclaimer: "A longer question is required." };
+  const endpoint = new URL("https://api.openalex.org/works");
+  endpoint.searchParams.set("search", text);
+  endpoint.searchParams.set("per-page", "8");
+  endpoint.searchParams.set("sort", "relevance_score:desc");
+  endpoint.searchParams.set("select", "id,doi,title,publication_year,authorships,open_access,primary_location,cited_by_count");
+  endpoint.searchParams.set("mailto", "rslnft6@gmail.com");
+  const response = await fetch(endpoint, {
+    headers: { "user-agent": "LEARN-FREE/1.0 (mailto:rslnft6@gmail.com)" }
+  });
+  if (!response.ok) throw new Error(`OpenAlex returned ${response.status}`);
+  const data = await response.json();
+  const evidence = (data.results || []).map((work, index) => ({
+    rank: index + 1,
+    id: trim(work.id),
+    title: trim(work.title),
+    year: Number(work.publication_year || 0) || null,
+    authors: (work.authorships || []).map(item => trim(item.author?.display_name)).filter(Boolean).slice(0, 5),
+    doi: trim(work.doi).replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, ""),
+    open_access: Boolean(work.open_access?.is_oa),
+    citations: Number(work.cited_by_count || 0),
+    url: trim(work.primary_location?.landing_page_url) || trim(work.doi) || trim(work.id)
+  })).filter(item => item.title && item.url);
+  return {
+    query: text,
+    lang,
+    evidence,
+    disclaimer: "Retrieved metadata is evidence to check, not proof of scientific validity or peer-review status."
+  };
+}
+
 async function handleApi(request, env, url) {
   if (url.pathname === "/api/search/arxiv") {
     if (request.method !== "GET") return error("Method not allowed.", 405);
     const query = trim(url.searchParams.get("q"));
     if (!query || query.length > 160) return error("Search query must be between 1 and 160 characters.");
     return searchArxiv(query);
+  }
+  if (url.pathname === "/api/agent/research" && request.method === "GET") {
+    const query = trim(url.searchParams.get("q")).slice(0, 240);
+    const lang = ["ar","en"].includes(trim(url.searchParams.get("lang"))) ? trim(url.searchParams.get("lang")) : "ar";
+    if (query.length < 3) return error("Enter a research question of at least 3 characters.");
+    try {
+      return json(await researchEvidenceAgent(query, lang));
+    } catch (cause) {
+      console.error("LEARN FREE research evidence agent failed.", cause);
+      return json({
+        query,
+        lang,
+        evidence: [],
+        unavailable: true,
+        disclaimer: "Live evidence could not be retrieved. Do not present an answer as verified."
+      }, 502);
+    }
   }
   if (!env.DB) return error("Database is not configured. Apply the D1 migration and bind DATABASE.", 503);
   const origin = request.headers.get("origin");
@@ -1115,4 +1165,4 @@ export default {
   }
 };
 
-export { agentReport, cleanResourceSubmission, cleanSubmission, learningSourceMatches, resourceAgentReport, runAgentCycle };
+export { agentReport, cleanResourceSubmission, cleanSubmission, learningSourceMatches, researchEvidenceAgent, resourceAgentReport, runAgentCycle };

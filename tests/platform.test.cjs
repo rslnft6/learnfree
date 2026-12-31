@@ -308,6 +308,14 @@ test("the unified search expands topics and explains ranking", () => {
   assert.match(styles, /\.ranking-reason/);
 });
 
+test("the on-device assistant uses live evidence and source links", () => {
+  const assistant = fs.readFileSync(path.join(root, "assistant.js"), "utf8");
+  assert.match(assistant, /\/api\/agent\/research/);
+  assert.match(assistant, /Retrieved evidence records/);
+  assert.match(assistant, /No live evidence records/);
+  assert.match(assistant, /appendEvidenceLinks/);
+});
+
 test("the learning-source agent exposes ranked course and video matches", () => {
   const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
   const worker = fs.readFileSync(path.join(root, "worker/index.mjs"), "utf8");

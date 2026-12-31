@@ -3,7 +3,7 @@ const text = {
   en: {
     back: "Back to LEARN FREE",
     title: "On-device learning assistant",
-    intro: "This assistant runs an open model in your browser with WebGPU. It does not connect to the portal's index or the internet to answer, and it does not send your question to an AI server.",
+    intro: "This assistant runs an open model in your browser with WebGPU. It retrieves source metadata through LEARN FREE and, when needed, directly from OpenAlex. It does not send your question to an AI server.",
     model: "Local model",
     modelInfo: "Compressed Qwen3.5-0.8B. It needs about 1.6 GB of GPU memory; requirements vary by browser and device.",
     disclosure: "The first run needs an internet connection to download model files from their providers into browser-managed storage. Nothing downloads until you consent and select the button. Browsers may later clear these files, so offline use is not guaranteed.",
@@ -30,7 +30,7 @@ const text = {
   ar: {
     back: "العودة إلى البوابة",
     title: "مساعد تعلّم يعمل على جهازك",
-    intro: "يستخدم هذا المساعد نموذجًا مفتوح المصدر في متصفحك عبر WebGPU. لا يتصل بفهرس الموقع أو الإنترنت للإجابة، ولا يرسل سؤالك إلى خادم ذكاء اصطناعي.",
+    intro: "يستخدم هذا المساعد نموذجًا مفتوح المصدر في متصفحك عبر WebGPU. يسترجع السجلات العلمية عبر LEARN FREE وعند الحاجة مباشرة من OpenAlex، ولا يرسل سؤالك إلى خادم ذكاء اصطناعي.",
     model: "النموذج المحلي",
     modelInfo: "Qwen3.5-0.8B مضغوط. يحتاج قرابة 1.6 غيغابايت من ذاكرة GPU؛ وقد تختلف المتطلبات حسب الجهاز والمتصفح.",
     disclosure: "يتطلب التشغيل الأول اتصالًا لتنزيل ملفات النموذج من مزوديها وحفظها في ذاكرة المتصفح. لا يبدأ التنزيل إلا بعد موافقتك والضغط على الزر. قد يمسح المتصفح هذه الملفات لاحقًا، لذلك لا نضمن العمل دون اتصال.",
@@ -157,6 +157,75 @@ function appendMessage(role, content) {
   return message;
 }
 
+async function retrieveResearchEvidence(prompt) {
+  const endpoint = new URL("/api/agent/research", location.origin);
+  endpoint.searchParams.set("q", prompt);
+  endpoint.searchParams.set("lang", language);
+  try {
+    const response = await fetch(endpoint, { headers: { Accept: "application/json" } });
+    if (response.ok) {
+      const payload = await response.json();
+      if (payload.evidence?.length) return payload;
+    }
+  } catch (error) {
+    console.warn("LEARN FREE same-origin evidence retrieval failed.", error);
+  }
+  const openAlex = new URL("https://api.openalex.org/works");
+  openAlex.searchParams.set("search", prompt);
+  openAlex.searchParams.set("per-page", "8");
+  openAlex.searchParams.set("sort", "relevance_score:desc");
+  openAlex.searchParams.set("select", "id,doi,title,publication_year,authorships,open_access,primary_location,cited_by_count");
+  openAlex.searchParams.set("mailto", "rslnft6@gmail.com");
+  const response = await fetch(openAlex, { headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error(`Evidence retrieval returned HTTP ${response.status}`);
+  const data = await response.json();
+  const evidence = (data.results || []).map((work, index) => ({
+    rank: index + 1,
+    id: work.id || "",
+    title: cleanAssistantText(work.title),
+    year: Number(work.publication_year || 0) || null,
+    authors: (work.authorships || []).map(item => item.author?.display_name).filter(Boolean).slice(0, 5),
+    doi: String(work.doi || "").replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, ""),
+    open_access: Boolean(work.open_access?.is_oa),
+    citations: Number(work.cited_by_count || 0),
+    url: work.primary_location?.landing_page_url || work.doi || work.id
+  })).filter(item => item.title && item.url);
+  return {
+    query: prompt,
+    lang: language,
+    evidence,
+    disclaimer: "Retrieved metadata is evidence to check, not proof of scientific validity or peer-review status."
+  };
+}
+
+function cleanAssistantText(value) {
+  return String(value || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&amp;/gi, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function appendEvidenceLinks(evidence) {
+  if (!Array.isArray(evidence) || !evidence.length) return;
+  const box = document.createElement("article");
+  box.className = "local-ai-message";
+  box.dataset.role = "sources";
+  const title = document.createElement("b");
+  title.textContent = language === "ar" ? "المصادر المسترجعة:" : "Retrieved sources:";
+  box.append(title);
+  evidence.slice(0, 6).forEach(item => {
+    const link = document.createElement("a");
+    link.href = item.url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = `${item.title}${item.year ? ` (${item.year})` : ""}`;
+    link.style.display = "block";
+    box.append(link);
+  });
+  transcript.append(box);
+}
+
 byId("clear-chat").addEventListener("click", () => {
   if (generating) return;
   conversation.length = 0;
@@ -180,13 +249,22 @@ form.addEventListener("submit", async event => {
   const response = appendMessage("assistant", "");
   const nextConversation = [...conversation, { role: "user", content: prompt }];
   try {
+    let retrieved = null;
+    try {
+      retrieved = await retrieveResearchEvidence(prompt);
+    } catch (error) {
+      console.warn("LEARN FREE could not retrieve research evidence.", error);
+    }
+    const evidenceContext = retrieved?.evidence?.length
+      ? `Retrieved evidence records (metadata only):\n${retrieved.evidence.map(item => `- ${item.title}; ${item.authors?.join(", ") || "Unknown authors"}; ${item.year || "Unknown year"}; DOI ${item.doi || "none"}; Open access indicated: ${item.open_access ? "yes" : "unknown/no"}; URL ${item.url}`).join("\n")}`
+      : "No live evidence records were retrieved. State this explicitly and do not claim a verified source.";
     const stream = await engine.chat.completions.create({
       messages: [
         {
           role: "system",
           content: language === "ar"
-            ? "أنت مساعد تعلّم يعمل محليًا. اشرح بوضوح، وميّز الحقائق عن عدم اليقين. لا تدّعِ أنك بحثت في الويب أو تحققت من مصادر حديثة، ووجّه المستخدم لمراجعة المصادر الأصلية في المسائل المهمة. في الأسئلة الصحية، قدّم معلومات تثقيفية عامة فقط؛ لا تشخّص ولا تصف علاجًا أو جرعات، ووجّه المستخدم إلى مختص صحي، وإلى الطوارئ عند وجود أعراض خطيرة."
-            : "You are an on-device learning assistant. Explain clearly and distinguish facts from uncertainty. Do not claim to have searched the web or verified current sources; ask users to check original sources for important matters. For health questions, provide general educational information only: do not diagnose or prescribe treatments or dosages. Direct users to a qualified clinician, and to emergency services for severe symptoms."
+            ? `أنت مساعد بحث تعلّم يعمل محليًا. الإجابة يجب أن تنطلق فقط من السجلات المسترجعة أدناه. سمّ ادعاءً عن الميتاداتا ولا تدّعِ أنها مراجعة أقران أو حقيقة مؤكدة. لا تخترع مصادر أو روابط أو استشهادات. ميّز ماتوصلت إليه من الاستنتاج. إذا لم يكفِ دليل، قل ذلك. \n${evidenceContext}\nفي الأسئلة الصحية، قدّم معلومات تثقيفية عامة فقط؛ لا تشخص ولا تصف علاجًا أو جرعات، ووجّه المستخدم إلى مختص وإلى الطوارئ عند وجود أعراض خطيرة.`
+            : `You are an on-device research learning assistant. Base answers only on the retrieved evidence records below. Do not claim that metadata proves peer review or scientific validity. Never invent sources, links, or citations. Separate retrieved evidence from your inference. If evidence is insufficient, state that clearly.\n${evidenceContext}\nFor health questions, provide general education only; do not diagnose or prescribe treatments or dosages. Direct users to a clinician and emergency services for severe symptoms.`
         },
         ...conversation.slice(-8),
         { role: "user", content: prompt }
@@ -203,6 +281,7 @@ form.addEventListener("submit", async event => {
     if (!answer.trim()) throw new Error("The model returned an empty response.");
     conversation.push(...nextConversation, { role: "assistant", content: answer });
     question.value = "";
+    appendEvidenceLinks(retrieved?.evidence);
     status.textContent = copy.welcome;
   } catch (error) {
     response.remove();

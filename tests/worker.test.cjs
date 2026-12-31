@@ -2,9 +2,9 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-let worker, agentReport, cleanSubmission, cleanResourceSubmission, resourceAgentReport, runAgentCycle;
+let worker, agentReport, cleanSubmission, cleanResourceSubmission, resourceAgentReport, researchEvidenceAgent, runAgentCycle;
 test.before(async () => {
-  ({ default: worker, agentReport, cleanSubmission, cleanResourceSubmission, resourceAgentReport, runAgentCycle } = await import("../worker/index.mjs"));
+  ({ default: worker, agentReport, cleanSubmission, cleanResourceSubmission, resourceAgentReport, researchEvidenceAgent, runAgentCycle } = await import("../worker/index.mjs"));
 });
 
 test("Arabic interface starts in RTL and includes localized controls", () => {
@@ -63,6 +63,34 @@ const makeRequest = (path, method = "GET", body, headers = {}) => new Request(`h
   method,
   headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
   body: body === undefined ? undefined : JSON.stringify(body)
+});
+
+test("research evidence agent retrieves source records without judging science", async () => {
+  const originalFetch = global.fetch;
+  global.fetch = async input => {
+    assert.equal(new URL(input).origin, "https://api.openalex.org");
+    return new Response(JSON.stringify({
+      results: [{
+        id: "https://openalex.org/W123",
+        title: "A source-backed study",
+        doi: "https://doi.org/10.1234/example",
+        publication_year: 2025,
+        authorships: [{ author: { display_name: "A. Researcher" } }],
+        open_access: { is_oa: true },
+        primary_location: { landing_page_url: "https://example.org/article" },
+        cited_by_count: 12
+      }]
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const result = await researchEvidenceAgent("quantum computing", "en");
+    assert.equal(result.evidence.length, 1);
+    assert.equal(result.evidence[0].title, "A source-backed study");
+    assert.equal(result.evidence[0].open_access, true);
+    assert.match(result.disclaimer, /not proof/);
+  } finally {
+    global.fetch = originalFetch;
+  }
 });
 
 test("metadata assistant reports completeness without judging research quality", () => {
