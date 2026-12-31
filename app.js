@@ -773,6 +773,18 @@ if(siteMenu){
     });
   });
 }
+document.querySelectorAll("[data-open-section]").forEach(link=>{
+  link.addEventListener("click",()=>{
+    const section=$("#"+link.dataset.openSection);
+    if(section){
+      document.querySelectorAll(".menu-section.is-open").forEach(openSection=>{
+        if(openSection!==section)openSection.classList.remove("is-open");
+      });
+      section.classList.add("is-open");
+      window.setTimeout(()=>section.scrollIntoView({behavior:"smooth",block:"start"}),0);
+    }
+  });
+});
 render();
 loadCommunityResources();
 loadAgentHighlights();

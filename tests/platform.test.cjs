@@ -289,6 +289,12 @@ test("the interface provides a menu and one unified learning entry", () => {
   const styles = fs.readFileSync(path.join(root, "styles.css"), "utf8");
   assert.match(entry, /<details class="site-menu"/);
   assert.match(entry, /id="free-learning-discovery"/);
+  assert.match(entry, /id="honor-strip"/);
+  assert.match(entry, /id="community-contribution"/);
+  assert.match(entry, /data-open-section="submit-research"/);
+  assert.match(entry, /إرسال ورقة للباحثين/);
+  assert.match(entry, /تتبع طلبك/);
+  assert.doesNotMatch(entry, /github\.com\/rslnft6\/learnfree" target="_blank" rel="noopener">GitHub/);
   assert.doesNotMatch(entry, /smart-learning-level/);
   assert.doesNotMatch(entry, /Learn anything.*Explore everything/);
   assert.match(app, /smart-learning-plan/);
