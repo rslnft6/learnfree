@@ -297,6 +297,17 @@ test("the interface provides a menu and one unified learning entry", () => {
   assert.match(styles, /\.menu-section\{display:none\}/);
 });
 
+test("the unified search expands topics and explains ranking", () => {
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const styles = fs.readFileSync(path.join(root, "styles.css"), "utf8");
+  assert.match(app, /expandSearchQuery/);
+  assert.match(app, /cited_by_count/);
+  assert.match(app, /ranking-reason/);
+  assert.match(app, /hiddenType\.value="all"/);
+  assert.match(app, /search\(\)/);
+  assert.match(styles, /\.ranking-reason/);
+});
+
 test("the learning-source agent exposes ranked course and video matches", () => {
   const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
   const worker = fs.readFileSync(path.join(root, "worker/index.mjs"), "utf8");
