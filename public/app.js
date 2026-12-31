@@ -363,6 +363,23 @@ if(status)status.textContent=state.lang==="ar"
 :`Source-indexed catalog: ${Number(data.universities||0).toLocaleString("en")} institutions, ${Number(data.scholars||0).toLocaleString("en")} scholars, ${Number(data.sources||0).toLocaleString("en")} sources, and ${Number(data.officialCatalogLinks||0).toLocaleString("en")} official catalog links.`;
 }catch(error){console.warn("LEARN FREE could not load catalog coverage.",error)}
 }
+async function loadGlobalSearchCoverage(){
+if(location.protocol==="file:")return;
+try{
+const [benchmark,sync] = await Promise.all([
+getJSON(new URL("/api/catalog/benchmark",location.origin)),
+getJSON(new URL("/api/catalog/sync-status",location.origin))
+]);
+const status=$("#global-search-coverage");
+if(status){
+const cases=Array.isArray(benchmark.cases)?benchmark.cases.length:0;
+const recent=Array.isArray(sync.runs)?sync.runs.slice(0,3):[];
+status.textContent=state.lang==="ar"
+?`تغطية قابلة للقياس: ${cases} مجموعة بحث أساسية؛ ${recent.length} مزامنة حديثة؛ لا يُعد النطاق اكتمالًا عالميًا كاملًا.`
+:`Measurable coverage: ${cases} benchmark cases; ${recent.length} recent sync runs; this is not claimed global completeness.`;
+}
+}catch(error){console.warn("LEARN FREE could not load global search coverage.",error)}
+}
 async function loadAgentHighlights(country="",institution=""){
 if(location.protocol==="file:")return;
 const track=document.querySelector(".honor-strip-track");
@@ -760,6 +777,7 @@ render();
 loadCommunityResources();
 loadAgentHighlights();
 loadCatalogCoverage();
+loadGlobalSearchCoverage();
 loadPopularSearches();
 if(typeof globalThis.setInterval==="function"&&!globalThis.__learnfreeHighlightsTimer){
 globalThis.__learnfreeHighlightsTimer=globalThis.setInterval(()=>loadAgentHighlights(),30*60*1000);

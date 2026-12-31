@@ -233,6 +233,96 @@ function isModerator(request, env) {
   return safeEqual(token, env.ADMIN_TOKEN);
 }
 
+async function syncUnifiedSource(env, source) {
+  const started = Date.now();
+  const runId = crypto.randomUUID();
+  let seen = 0;
+  let added = 0;
+  let updated = 0;
+  let cursor = "";
+  let failure = "";
+  try {
+    let records = [];
+    if (source === "Crossref") {
+      const endpoint = new URL("https://api.crossref.org/works");
+      endpoint.searchParams.set("query", "open science");
+      endpoint.searchParams.set("rows", "20");
+      const response = await fetch(endpoint);
+      if (!response.ok) throw new Error(`Crossref returned ${response.status}`);
+      const data = await response.json();
+      records = (data.message?.items || []).map(work => ({
+        id: `crossref-${trim(work.DOI)}`,
+        source_id: trim(work.DOI),
+        doi: trim(work.DOI).replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, ""),
+        title: trim(Array.isArray(work.title) ? work.title[0] : work.title),
+        authors: (work.author || []).map(item => trim([item.given, item.family].filter(Boolean).join(" "))).filter(Boolean).join(", "),
+        year: Number(work.published?.["date-parts"]?.[0]?.[0] || 0) || null,
+        source_url: trim(work.URL) || (work.DOI ? `https://doi.org/${trim(work.DOI)}` : ""),
+        open_access: 0,
+        is_free: 0,
+        citations_count: Number(work["is-referenced-by-count"] || 0)
+      }));
+    } else if (source === "Zenodo") {
+      const endpoint = new URL("https://zenodo.org/api/records");
+      endpoint.searchParams.set("q", "open science");
+      endpoint.searchParams.set("size", "20");
+      const response = await fetch(endpoint);
+      if (!response.ok) throw new Error(`Zenodo returned ${response.status}`);
+      const data = await response.json();
+      records = (data.hits?.hits || []).map(work => ({
+        id: `zenodo-${trim(work.id)}`,
+        source_id: trim(work.id),
+        doi: trim(work.metadata?.doi),
+        title: trim(work.metadata?.title),
+        authors: (work.metadata?.creators || []).map(item => trim(item.name)).filter(Boolean).join(", "),
+        year: Number(String(work.metadata?.publication_date || "").slice(0, 4)) || null,
+        source_url: trim(work.links?.html) || `https://zenodo.org/records/${trim(work.id)}`,
+        open_access: 1,
+        is_free: 1,
+        citations_count: 0
+      }));
+    } else if (source === "DataCite") {
+      const endpoint = new URL("https://api.datacite.org/dois");
+      endpoint.searchParams.set("query", "open science");
+      endpoint.searchParams.set("page[size]", "20");
+      const response = await fetch(endpoint);
+      if (!response.ok) throw new Error(`DataCite returned ${response.status}`);
+      const data = await response.json();
+      records = (data.data || []).map(work => ({
+        id: `datacite-${trim(work.id)}`,
+        source_id: trim(work.id),
+        doi: trim(work.attributes?.doi),
+        title: trim(work.attributes?.titles?.[0]?.title),
+        authors: (work.attributes?.creators || []).map(item => trim(item.name)).filter(Boolean).join(", "),
+        year: Number(work.attributes?.publicationYear || 0) || null,
+        source_url: trim(work.attributes?.url) || "",
+        open_access: 1,
+        is_free: 1,
+        citations_count: Number(work.attributes?.citationCount || 0)
+      }));
+    } else {
+      throw new Error(`Unsupported catalog source: ${source}`);
+    }
+    seen = records.length;
+    for (const record of records) {
+      if (!record.title || !record.source_url) continue;
+      const result = await env.DB.prepare(
+        "INSERT INTO unified_records (id, source, source_id, doi, title, authors, year, record_type, source_url, is_free, open_access, citations_count, status, raw_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'research', ?, ?, ?, ?, 'pending', '{}', datetime('now')) ON CONFLICT(id) DO UPDATE SET source_id=excluded.source_id, doi=excluded.doi, title=excluded.title, authors=excluded.authors, year=excluded.year, source_url=excluded.source_url, is_free=excluded.is_free, open_access=excluded.open_access, citations_count=excluded.citations_count, updated_at=datetime('now')"
+      ).bind(record.id, source, record.source_id, record.doi || null, record.title, record.authors, record.year, record.source_url, record.is_free, record.open_access, record.citations_count).run();
+      if (result.meta?.changes) {
+        if (result.meta?.last_row_id) added++;
+        else updated++;
+      }
+    }
+  } catch (cause) {
+    failure = String(cause?.message || cause).slice(0, 300);
+  }
+  await env.DB.prepare(
+    "INSERT INTO source_sync_runs (id, source, status, records_seen, records_added, records_updated, cursor, error, duration_ms, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))"
+  ).bind(runId, source, failure ? "failed" : "ok", seen, added, updated, cursor, failure, Date.now() - started).run();
+  return { source, status: failure ? "failed" : "ok", seen, added, updated, error: failure };
+}
+
 async function runAgentCycle(env, options = {}) {
   const started = Date.now();
   const topics = ["chemistry", "physics", "mathematics", "biology", "medicine", "astronomy", "computer science", "engineering"];
@@ -442,6 +532,17 @@ async function runAgentCycle(env, options = {}) {
       } catch (cause) {
         report.failures.push(String(cause?.message || cause).slice(0, 160));
       }
+    }
+  }
+
+  if (!options.scheduled || new Date().getUTCHours() % 1 === 0) {
+    const sources = ["Crossref", "Zenodo", "DataCite"];
+    const source = sources[new Date().getUTCHours() % sources.length];
+    try {
+      const sync = await syncUnifiedSource(env, source);
+      report.failures.push(...(sync.error ? [sync.error] : []));
+    } catch (cause) {
+      report.failures.push(String(cause?.message || cause).slice(0, 160));
     }
   }
 
@@ -946,6 +1047,62 @@ async function handleApi(request, env, url) {
       pendingAchievements: candidates.results || [],
       note: "Only source-attributed achievements are public. Candidate achievements remain pending until human-reviewed."
     });
+  }
+  if (url.pathname === "/api/catalog/unified-search" && request.method === "GET") {
+    const query = trim(url.searchParams.get("q")).slice(0, 160);
+    const openOnly = trim(url.searchParams.get("open") ) === "1";
+    if (query.length < 2) return error("Search query must contain at least 2 characters.");
+    let sql = "SELECT id, source, doi, pmid, title, authors, abstract, year, field, language, record_type, source_url, is_free, open_access, license, citations_count FROM unified_records WHERE status = 'approved' AND (lower(title) LIKE lower(?) OR lower(authors) LIKE lower(?) OR lower(field) LIKE lower(?))";
+    const values = [`%${query}%`, `%${query}%`, `%${query}%`];
+    if (openOnly) sql += " AND open_access = 1";
+    sql += " ORDER BY is_free DESC, open_access DESC, citations_count DESC, year DESC LIMIT 100";
+    try {
+      const { results } = await env.DB.prepare(sql).bind(...values).all();
+      return json({ scope: "normalized catalog", query, records: results || [] });
+    } catch (cause) {
+      if (String(cause?.message || cause).includes("unified_records")) {
+        return json({ scope: "normalized catalog pending migration", query, records: [], migration_required: true }, 503);
+      }
+      throw cause;
+    }
+  }
+  if (url.pathname === "/api/catalog/sync-status" && request.method === "GET") {
+    try {
+      const { results } = await env.DB.prepare(
+        "SELECT source, status, records_seen, records_added, records_updated, cursor, error, duration_ms, started_at, completed_at FROM source_sync_runs ORDER BY started_at DESC LIMIT 100"
+      ).all();
+      return json({
+        runs: results || [],
+        disclaimer: "Coverage is incremental and source-limited; protected full text is not copied."
+      });
+    } catch (cause) {
+      if (String(cause?.message || cause).includes("source_sync_runs")) {
+        return json({ runs: [], migration_required: true, disclaimer: "Source sync migration is pending." }, 503);
+      }
+      throw cause;
+    }
+  }
+  if (url.pathname === "/api/catalog/benchmark" && request.method === "GET") {
+    try {
+      const { results: cases } = await env.DB.prepare(
+        "SELECT id, query, language, field, expected_source, expected_type, minimum_relevance FROM search_benchmark_cases WHERE active = 1 ORDER BY field, query LIMIT 100"
+      ).all();
+      const { results: runs } = await env.DB.prepare(
+        "SELECT case_id, provider_set, result_count, free_result_count, relevant_result_count, broken_link_count, score, detail_json, ran_at FROM search_benchmark_runs ORDER BY ran_at DESC LIMIT 100"
+      ).all();
+      return json({
+        scope: "benchmark suite",
+        cases: cases || [],
+        runs: runs || [],
+        target: "Grow toward broad coverage only after measured relevance and free-access checks pass.",
+        limit: "This suite does not prove worldwide completeness."
+      });
+    } catch (cause) {
+      if (String(cause?.message || cause).includes("search_benchmark_cases")) {
+        return json({ scope: "benchmark suite pending migration", cases: [], runs: [], migration_required: true }, 503);
+      }
+      throw cause;
+    }
   }
   if (url.pathname === "/api/catalog/coverage" && request.method === "GET") {
     const [universities, scholars, sources, catalogLinks, syncState, works, pendingWorks, achievements, pendingAchievements] = await Promise.all([

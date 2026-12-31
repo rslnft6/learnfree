@@ -161,6 +161,31 @@ test("popular search endpoint returns ranked terms", async () => {
   assert.ok(Array.isArray((await response.json()).terms));
 });
 
+test("normalized catalog migrations include identifiers, sync, and benchmarks", () => {
+  const migration = fs.readFileSync(path.join(__dirname, "..", "worker/migrations/0011_global_catalog_core.sql"), "utf8");
+  const seed = fs.readFileSync(path.join(__dirname, "..", "worker/migrations/0012_search_benchmark_seed.sql"), "utf8");
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS unified_records/);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS source_sync_runs/);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS search_benchmark_cases/);
+  assert.match(migration, /CREATE UNIQUE INDEX IF NOT EXISTS unified_records_doi_unique/);
+  assert.match(seed, /search_benchmark_cases/);
+  assert.ok((seed.match(/\('bench-/g) || []).length >= 10);
+});
+
+test("global catalog exposes benchmark and sync status", async () => {
+  const DB = database();
+  const benchmark = await worker.fetch(makeRequest("/api/catalog/benchmark"), { DB });
+  assert.equal(benchmark.status, 200);
+  const benchmarkPayload = await benchmark.json();
+  assert.equal(benchmarkPayload.scope, "benchmark suite");
+  assert.ok(Array.isArray(benchmarkPayload.cases));
+
+  const sync = await worker.fetch(makeRequest("/api/catalog/sync-status"), { DB });
+  assert.equal(sync.status, 200);
+  const syncPayload = await sync.json();
+  assert.ok(Array.isArray(syncPayload.runs));
+});
+
 test("catalog coverage exposes source-index scope and limits", async () => {
   const DB = database();
   const response = await worker.fetch(makeRequest("/api/catalog/coverage"), { DB });
