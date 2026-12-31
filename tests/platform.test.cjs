@@ -314,6 +314,10 @@ test("the on-device assistant uses live evidence and source links", () => {
   assert.match(assistant, /Retrieved evidence records/);
   assert.match(assistant, /No live evidence records/);
   assert.match(assistant, /appendEvidenceLinks/);
+  assert.match(assistant, /api\.crossref\.org\/works/);
+  assert.match(assistant, /europepmc\.org/);
+  assert.match(assistant, /zenodo\.org\/api\/records/);
+  assert.match(assistant, /item\.source/);
 });
 
 test("the learning-source agent exposes ranked course and video matches", () => {

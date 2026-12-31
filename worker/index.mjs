@@ -547,28 +547,117 @@ function learningPlan(goal, level) {
 async function researchEvidenceAgent(query, lang) {
   const text = trim(query).slice(0, 240);
   if (text.length < 3) return { evidence: [], disclaimer: "A longer question is required." };
-  const endpoint = new URL("https://api.openalex.org/works");
-  endpoint.searchParams.set("search", text);
-  endpoint.searchParams.set("per-page", "8");
-  endpoint.searchParams.set("sort", "relevance_score:desc");
-  endpoint.searchParams.set("select", "id,doi,title,publication_year,authorships,open_access,primary_location,cited_by_count");
-  endpoint.searchParams.set("mailto", "rslnft6@gmail.com");
-  const response = await fetch(endpoint, {
-    headers: { "user-agent": "LEARN-FREE/1.0 (mailto:rslnft6@gmail.com)" }
-  });
-  if (!response.ok) throw new Error(`OpenAlex returned ${response.status}`);
-  const data = await response.json();
-  const evidence = (data.results || []).map((work, index) => ({
-    rank: index + 1,
-    id: trim(work.id),
-    title: trim(work.title),
-    year: Number(work.publication_year || 0) || null,
-    authors: (work.authorships || []).map(item => trim(item.author?.display_name)).filter(Boolean).slice(0, 5),
-    doi: trim(work.doi).replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, ""),
-    open_access: Boolean(work.open_access?.is_oa),
-    citations: Number(work.cited_by_count || 0),
-    url: trim(work.primary_location?.landing_page_url) || trim(work.doi) || trim(work.id)
-  })).filter(item => item.title && item.url);
+  const textKey = text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const relevanceTerms = textKey.split(" ").filter(term => term.length > 2);
+  const jobs = [];
+
+  jobs.push((async () => {
+    const endpoint = new URL("https://api.openalex.org/works");
+    endpoint.searchParams.set("search", text);
+    endpoint.searchParams.set("per-page", "10");
+    endpoint.searchParams.set("sort", "relevance_score:desc");
+    endpoint.searchParams.set("select", "id,doi,title,publication_year,authorships,open_access,primary_location,cited_by_count");
+    endpoint.searchParams.set("mailto", "rslnft6@gmail.com");
+    const response = await fetch(endpoint, { headers: { "user-agent": "LEARN-FREE/1.0 (mailto:rslnft6@gmail.com)" } });
+    if (!response.ok) throw new Error(`OpenAlex returned ${response.status}`);
+    const data = await response.json();
+    return (data.results || []).map(work => ({
+      id: trim(work.id),
+      title: trim(Array.isArray(work.title) ? work.title[0] : work.title),
+      year: Number(work.publication_year || 0) || null,
+      authors: (work.authorships || []).map(item => trim(item.author?.display_name)).filter(Boolean).slice(0, 5),
+      doi: trim(work.doi).replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, ""),
+      open_access: Boolean(work.open_access?.is_oa),
+      citations: Number(work.cited_by_count || 0),
+      url: trim(work.primary_location?.landing_page_url) || trim(work.doi) || trim(work.id),
+      source: "OpenAlex"
+    }));
+  })());
+
+  jobs.push((async () => {
+    const endpoint = new URL("https://api.crossref.org/works");
+    endpoint.searchParams.set("query", text);
+    endpoint.searchParams.set("rows", "8");
+    const response = await fetch(endpoint);
+    if (!response.ok) throw new Error(`Crossref returned ${response.status}`);
+    const data = await response.json();
+    return (data.message?.items || []).map(work => ({
+      id: trim(work.DOI || work.URL || work.title?.[0] || ""),
+      title: trim(Array.isArray(work.title) ? work.title[0] : work.title),
+      year: Number(Array.isArray(work.published?.["date-parts"]) ? work.published["date-parts"][0]?.[0] : 0) || null,
+      authors: (work.author || []).map(item => trim([item.given, item.family].filter(Boolean).join(" "))).filter(Boolean).slice(0, 5),
+      doi: trim(work.DOI),
+      open_access: false,
+      citations: Number(work["is-referenced-by-count"] || 0),
+      url: trim(work.URL) || (work.DOI ? `https://doi.org/${trim(work.DOI)}` : ""),
+      source: "Crossref"
+    }));
+  })());
+
+  jobs.push((async () => {
+    const endpoint = new URL("https://www.ebi.ac.uk/europepmc/webservices/rest/search");
+    endpoint.searchParams.set("query", text);
+    endpoint.searchParams.set("format", "json");
+    endpoint.searchParams.set("pageSize", "8");
+    endpoint.searchParams.set("resultType", "core");
+    const response = await fetch(endpoint);
+    if (!response.ok) throw new Error(`Europe PMC returned ${response.status}`);
+    const data = await response.json();
+    return (data.resultList?.result || []).map(work => ({
+      id: trim(work.id || work.pmid),
+      title: trim(work.title),
+      year: Number(String(work.firstPublicationDate || "").slice(0, 4)) || null,
+      authors: trim(work.authorString).split(/,\s*/).filter(Boolean).slice(0, 5),
+      doi: trim(work.doi),
+      open_access: work.isOpenAccess === "Y",
+      citations: Number(work.citedByCount || 0),
+      url: work.doi ? `https://doi.org/${trim(work.doi)}` : `https://europepmc.org/article/MED/${trim(work.pmid)}`,
+      source: "Europe PMC"
+    }));
+  })());
+
+  jobs.push((async () => {
+    const endpoint = new URL("https://zenodo.org/api/records");
+    endpoint.searchParams.set("q", text);
+    endpoint.searchParams.set("size", "6");
+    const response = await fetch(endpoint);
+    if (!response.ok) throw new Error(`Zenodo returned ${response.status}`);
+    const data = await response.json();
+    return (data.hits?.hits || []).map(work => ({
+      id: trim(work.id),
+      title: trim(work.metadata?.title),
+      year: Number(String(work.metadata?.publication_date || "").slice(0, 4)) || null,
+      authors: (work.metadata?.creators || []).map(item => trim(item.name)).filter(Boolean).slice(0, 5),
+      doi: trim(work.metadata?.doi),
+      open_access: true,
+      citations: 0,
+      url: trim(work.links?.html) || `https://zenodo.org/records/${trim(work.id)}`,
+      source: "Zenodo"
+    }));
+  })());
+
+  const settled = await Promise.allSettled(jobs);
+  const raw = settled.filter(item => item.status === "fulfilled").flatMap(item => item.value);
+  const seen = new Set();
+  const evidence = raw.filter(item => {
+    if (!item.title || !item.url) return false;
+    const titleKey = item.title.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const key = item.doi ? `doi:${item.doi.toLocaleLowerCase().replace(/\s/g, "")}` : `title:${titleKey}:${item.year || ""}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).map(item => {
+    const titleKey = item.title.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+    const relevance = relevanceTerms.reduce((score, term) => score + (titleKey.includes(term) ? 3 : 0), 0);
+    return { ...item, relevance };
+  }).sort((a, b) =>
+    b.relevance - a.relevance
+    ||
+    Number(b.open_access) - Number(a.open_access)
+    || Number(Boolean(b.doi)) - Number(Boolean(a.doi))
+    || Number(b.citations) - Number(a.citations)
+    || Number(b.year || 0) - Number(a.year || 0)
+  ).slice(0, 16).map((item, index) => ({ rank: index + 1, ...item }));
   return {
     query: text,
     lang,
