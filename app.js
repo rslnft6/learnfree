@@ -8,7 +8,7 @@ function writeStored(key,value){try{localStorage.setItem(key,JSON.stringify(valu
 const preferredLanguage=readStored("lf-lang","ar");
 const storedSaved=readStored("lf-saved",[]);
 const supportedLanguages=["ar","en","de","fr","es","it","tr","ur","hi","id","zh"];
-const state={lang:supportedLanguages.includes(preferredLanguage)?preferredLanguage:"ar",results:[],saved:new Set(Array.isArray(storedSaved)?storedSaved.filter(x=>typeof x==="string"):[]),communityResources:[],query:"",searchId:0,directorySearchId:0,directoryCursor:"",directoryInstitutionQuery:"",directoryInstitutionCount:0,directoryTotalCount:0,directoryPageType:"",directoryResearcherQuery:"",directoryAffiliationId:""};
+const state={lang:supportedLanguages.includes(preferredLanguage)?preferredLanguage:"ar",results:[],saved:new Set(Array.isArray(storedSaved)?storedSaved.filter(x=>typeof x==="string"):[]),communityResources:[],query:"",searchId:0,directorySearchId:0,directoryCursor:"",directoryInstitutionQuery:"",directoryInstitutionCount:0,directoryTotalCount:0,directoryPageType:"",directoryResearcherQuery:"",directoryAffiliationId:"",honorCursor:"*"};
 const dict={
 en:{discover:"Discover",fields:"Fields",library:"Open library",rooms:"Rooms",about:"About",eyebrow:"A WORLD OF KNOWLEDGE. OPEN TO EVERYONE.",headline:"Learn anything.<br><em>Explore everything.</em>",lead:"One free gateway to research, books, courses, data, scholars and cultural heritage — connected to original sources around the world.",search:"Search knowledge",category:"Category",from:"Year from",openOnly:"Only records marked open access",all:"All results",research:"Research",books:"Books",courses:"Courses",data:"Data",people:"Scholars",heritage:"Heritage",results:"Search results",resultsLead:"Search across independent scholarly indexes and knowledge catalogs.",emptyStart:"Enter a topic above to begin exploring.",empty:"No results found. Try broader keywords or another category.",loading:"Searching connected sources…",error:"Some providers could not be reached. Available results are shown.",count:"results",open:"Open original source",save:"Save",saved:"Saved",oa:"Open access indicated",unknown:"Access not verified",export:"Export saved IDs",exploreEyebrow:"EXPLORE KNOWLEDGE",fieldsTitle:"Explore by field",fieldsLead:"Start with a discipline, then follow its connections to research, learning and real-world data.",libraryEyebrow:"OPEN RESOURCES",libraryTitle:"A curated open library",libraryLead:"A starting map of trusted providers. Check each provider's access and reuse terms.",missionEyebrow:"OUR PURPOSE",missionTitle:"Knowledge should not be a privilege.",missionText:"LEARN FREE is an independent public-interest initiative connecting people to free learning and open knowledge. We link to original publishers, respect licenses, and do not sell personal data.",privacy:"Privacy first",privacyText:"No advertising trackers and no sale of personal data. Saved items stay in your browser.",rights:"Respect for rights",rightsText:"We index bibliographic metadata and link to original providers. Reuse only under the source's license.",evidence:"Evidence over claims",evidenceText:"Every result identifies its provider. Search metadata is not proof of scientific validity.",howTitle:"How the portal works",howText:"Your query is sent to supported sources in parallel, results are normalized and deduplicated, then shown with source attribution and access indicators. Provider availability and rights remain controlled by each original source.",contributeEyebrow:"HELP THE LIBRARY GROW",contributeTitle:"Suggest a resource",contributeLead:"Only suggest educational material that is freely accessible from its original source and lawful to link.",resourceTitle:"Resource title",originalUrl:"Original URL",resourceType:"Resource type",why:"Why is it useful?",prepare:"Send for human review",footer:"An independent project. Not affiliated with or endorsed by the United Nations, any government, university or publisher.",disclaimer:"Search results are metadata and links. Availability, full text and reuse rights are controlled by each original provider.",lang:"العربية",noAbstract:"No abstract supplied by provider."},
 ar:{discover:"اكتشف",fields:"التخصصات",library:"المكتبة المفتوحة",rooms:"غرف النقاش",about:"عن المنصة",eyebrow:"معرفة العالم… متاحة للجميع.",headline:"تعلّم أي شيء.<br><em>اكتشف كل شيء.</em>",lead:"بوابة مجانية واحدة للأبحاث والكتب والمقررات والبيانات والعلماء والتراث الثقافي، تربطك بالمصادر الأصلية حول العالم.",search:"ابحث في المعرفة",category:"التصنيف",from:"من سنة",openOnly:"السجلات المشار فيها بإتاحة مفتوحة فقط",all:"كل النتائج",research:"أبحاث",books:"كتب",courses:"مقررات",data:"بيانات",people:"علماء",heritage:"تراث",results:"نتائج البحث",resultsLead:"بحث موحد في فهارس علمية ومستودعات معرفية مستقلة.",emptyStart:"اكتب موضوعًا في الأعلى لبدء البحث.",empty:"لا توجد نتائج. جرّب كلمات أوسع أو تصنيفًا آخر.",loading:"جارٍ البحث في المصادر المتصلة…",error:"تعذر الاتصال ببعض المصادر. نعرض النتائج المتاحة.",count:"نتيجة",open:"افتح المصدر الأصلي",save:"احفظ",saved:"محفوظ",oa:"إتاحة مفتوحة مذكورة",unknown:"الإتاحة غير متحققة",export:"تصدير المحفوظات",exploreEyebrow:"اكتشف المعرفة",fieldsTitle:"اكتشف حسب المجال",fieldsLead:"ابدأ بتخصص ثم انتقل إلى أبحاثه ومقرراته وبياناته وتطبيقاته.",libraryEyebrow:"مصادر مفتوحة",libraryTitle:"مكتبة مفتوحة منتقاة",libraryLead:"خريطة أولية لمصادر موثوقة. تحقق من شروط الإتاحة وإعادة الاستخدام لدى كل مصدر.",missionEyebrow:"رسالتنا",missionTitle:"المعرفة حق وليست امتيازًا.",missionText:"LEARN FREE مبادرة مستقلة للنفع العام تربط الناس بالتعلم المجاني والمعرفة المفتوحة. نصل إلى الناشرين الأصليين ونحترم التراخيص ولا نبيع البيانات الشخصية.",privacy:"الخصوصية أولًا",privacyText:"لا أدوات تتبع إعلانية ولا بيع للبيانات. العناصر المحفوظة تبقى في متصفحك.",rights:"احترام الحقوق",rightsText:"نفهرس البيانات الببليوغرافية ونربط بالناشر الأصلي. إعادة الاستخدام تخضع لترخيص المصدر.",evidence:"الدليل قبل الادعاء",evidenceText:"كل نتيجة توضح مصدرها. بيانات البحث ليست دليلًا على الصحة العلمية.",howTitle:"كيف تعمل البوابة؟",howText:"يرسل استعلامك بالتوازي إلى المصادر المدعومة، ثم نوحد النتائج ونزيل التكرار ونعرض المصدر ومؤشر الإتاحة. يظل المحتوى وحقوقه تحت سيطرة المصدر الأصلي.",contributeEyebrow:"ساعد المكتبة على النمو",contributeTitle:"اقترح مصدرًا",contributeLead:"اقترح مادة تعليمية متاحة مجانًا من مصدرها الأصلي ويسمح القانون بالربط إليها.",resourceTitle:"عنوان المصدر",originalUrl:"الرابط الأصلي",resourceType:"نوع المصدر",why:"ما فائدته؟",prepare:"إرسال للمراجعة البشرية",footer:"مشروع مستقل، غير تابع للأمم المتحدة أو أي حكومة أو جامعة أو ناشر، ولا يحظى بتأييد أي منها.",disclaimer:"نتائج البحث بيانات وصفية وروابط. الإتاحة والنص الكامل وحقوق إعادة الاستخدام يحددها كل مصدر أصلي.",lang:"English",noAbstract:"لم يقدم المصدر ملخصًا."}
@@ -307,8 +307,8 @@ Object.assign(dict.ar,{
   honorMenu:"تكريم العلماء",
   coachMenu:"مسار تعليمي مجاني",
   contributorsMenu:"المساهمون",
-  honorStripTitle:"تكريم العلماء والمؤسسات عبر سجلات المصادر",
-  honorStripStatus:"يُحدّث تلقائيًا كل 5 دقائق"
+  honorStripTitle:"تكريم علماء العالم",
+  honorStripStatus:"مسارات عالمية مباشرة من فهرس علمي مفتوح"
 });
 Object.assign(dict.en,{
   memberEyebrow:"MEMBER LEARNING SPACE",
@@ -341,8 +341,8 @@ Object.assign(dict.en,{
   honorMenu:"Scientist tributes",
   coachMenu:"Free learning path",
   contributorsMenu:"Contributors",
-  honorStripTitle:"Tribute to scientists and institutions through source records",
-  honorStripStatus:"Updates automatically every 5 minutes"
+  honorStripTitle:"Global tribute to scientists",
+  honorStripStatus:"Global source-indexed profiles displayed continuously"
 });
 const freeLearningPaths=[
   {title:["Business foundations","أساسيات الأعمال"],links:[["Saylor Business Academy","https://www.saylor.org/academies/business/"],["MIT OpenCourseWare","https://ocw.mit.edu/search/?q=management"],["OpenLearn","https://www.open.edu/openlearn/money-business"]]},
@@ -365,72 +365,40 @@ if(status)status.textContent=state.lang==="ar"
 }
 async function loadAgentHighlights(country="",institution=""){
 if(location.protocol==="file:")return;
-try{
-const endpoint=new URL("/api/catalog/honors",location.origin);
-if(country)endpoint.searchParams.set("country",country);
-if(institution)endpoint.searchParams.set("institution",institution);
-const data=await getJSON(endpoint);
 const track=document.querySelector(".honor-strip-track");
 if(!track)return;
-track.replaceChildren();
-const scholarItems=(data.scholars||[]).map(s=>{
-const name=state.lang==="ar"&&s.name_ar?s.name_ar:s.name;
-const field=s.field?` — ${s.field}`:"";
-const source=s.openalex_id?(state.lang==="ar"?" — من سجل OpenAlex":" — OpenAlex record"):"";
-const url=safeHttpUrl(s.openalex_id);
-const content=`${esc(name)}${esc(field)}${esc(source)}`;
-return url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(state.lang==="ar"?"افتح سجل الباحث":"Open researcher record")}">${content}</a>`:`<span>${content}</span>`;
+try{
+const endpoint=new URL("https://api.openalex.org/authors");
+endpoint.searchParams.set("per-page","100");
+endpoint.searchParams.set("sort","cited_by_count:desc");
+endpoint.searchParams.set("cursor",state.honorCursor||"*");
+endpoint.searchParams.set("select","id,display_name,orcid,works_count,cited_by_count,x_concepts,last_known_institutions");
+endpoint.searchParams.set("mailto","rslnft6@gmail.com");
+const data=await getJSON(endpoint);
+const items=(data.results||[]).filter(author=>author.id).map(author=>{
+const name=esc(cleanProviderText(author.display_name));
+const field=esc(cleanProviderText((author.x_concepts||[]).find(concept=>concept.level===1)?.display_name||(author.x_concepts||[])[0]?.display_name||""));
+const institutionName=esc(cleanProviderText((author.last_known_institutions||[])[0]?.display_name||""));
+const works=Number(author.works_count||0).toLocaleString(state.lang);
+const citations=Number(author.cited_by_count||0).toLocaleString(state.lang);
+const detail=[field,institutionName].filter(Boolean).join(" · ");
+const metrics=state.lang==="ar"?`${works} عملًا · ${citations} استشهادًا`:`${works} works · ${citations} citations`;
+const content=`${name}${detail?` — ${detail}`:""} — ${esc(metrics)} — OpenAlex`;
+const url=safeHttpUrl(author.id);
+return url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(state.lang==="ar"?"افتح سجل العالم":"Open scientist profile")}">${content}</a>`:`<span>${content}</span>`;
 });
-const institutionItems=(data.institutions||[]).map(u=>{
-const name=esc(state.lang==="ar"&&u.name_ar?u.name_ar:u.name);
-const countryName=esc(u.country||"");
-const content=`${name}${countryName?` — ${countryName}`:""}`;
-const url=safeHttpUrl(u.website);
-return url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(state.lang==="ar"?"افتح موقع المؤسسة":"Open institution website")}">${content}</a>`:`<span>${content}</span>`;
-});
-const uniqueText=[...new Set([...scholarItems,...institutionItems])];
-track.insertAdjacentHTML("beforeend",uniqueText.join(""));
+track.insertAdjacentHTML("beforeend",[...new Set(items)].join(""));
 track.dataset.duplicated="false";
+state.honorCursor=cleanProviderText(data.meta?.next_cursor||"*");
 const status=$("#honor-strip-status");
 if(status){
-const now=new Date();
-const time=now.toLocaleTimeString(state.lang,{hour:"2-digit",minute:"2-digit"});
-status.textContent=state.lang==="ar"?`تُحدّث تلقائيًا كل 5 دقائق · آخر تحديث ${time}`:`Updates automatically every 5 minutes · last updated ${time}`;
+const time=new Date().toLocaleTimeString(state.lang,{hour:"2-digit",minute:"2-digit"});
+status.textContent=state.lang==="ar"?`تم تحميل فهرس عالمي مباشر · آخر تحديث ${time}`:`Global live source index loaded · last updated ${time}`;
 }
 }catch(error){
-  console.warn("LEARN FREE catalog highlights unavailable; loading the source index directly.",error);
-  try{
-    const track=document.querySelector(".honor-strip-track");
-    if(!track)return;
-    const authorUrl=new URL("https://api.openalex.org/authors");
-    authorUrl.searchParams.set("per-page","30");
-    authorUrl.searchParams.set("sort","cited_by_count:desc");
-    authorUrl.searchParams.set("select","id,display_name,orcid,works_count,cited_by_count,x_concepts,last_known_institutions");
-    if(institution)authorUrl.searchParams.set("search",institution);
-    else if(country)authorUrl.searchParams.set("search",country);
-    authorUrl.searchParams.set("mailto","rslnft6@gmail.com");
-    const response=await getJSON(authorUrl);
-    track.replaceChildren();
-    const items=(response.results||[]).filter(author=>author.id).map(author=>{
-      const field=(author.x_concepts||[]).find(item=>item.level===1||item.level===0)?.display_name||(author.x_concepts||[])[0]?.display_name||"";
-      const institutionName=(author.last_known_institutions||[])[0]?.display_name||"";
-      const works=Number(author.works_count||0).toLocaleString(state.lang);
-      const citations=Number(author.cited_by_count||0).toLocaleString(state.lang);
-      const detail=[field,institutionName].filter(Boolean).join(" · ");
-      const achievements=state.lang==="ar"?`${works} عملًا · ${citations} استشهادًا`:`${works} works · ${citations} citations`;
-      const content=`${esc(author.display_name)}${detail?` — ${esc(detail)}`:""} — ${esc(achievements)} — OpenAlex`;
-      return `<a href="${esc(safeHttpUrl(author.id)||"https://openalex.org/")}" target="_blank" rel="noopener noreferrer" title="${esc(state.lang==="ar"?"افتح السجل العلمي":"Open source profile")}">${content}</a>`;
-    });
-    track.insertAdjacentHTML("beforeend",[...new Set(items)].join(""));
-    track.dataset.duplicated="false";
-    const status=$("#honor-strip-status");
-    if(status){
-      const time=new Date().toLocaleTimeString(state.lang,{hour:"2-digit",minute:"2-digit"});
-      status.textContent=state.lang==="ar"?`تحديث مباشر من OpenAlex · آخر تحديث ${time}`:`Live source-index update · last updated ${time}`;
-    }
-  }catch(fallbackError){
-    console.warn("LEARN FREE could not load the OpenAlex fallback.",fallbackError);
-  }
+console.warn("LEARN FREE could not load the global honors strip.",error);
+const status=$("#honor-strip-status");
+if(status)status.textContent=state.lang==="ar"?"تعذر تحديث الشريط مؤقتًا؛ سنحاول مجددًا.":"The honors strip is temporarily unavailable; retrying.";
 }
 }
 function renderStaticCopy(){Object.entries(staticCopy[state.lang]||staticCopy.en).forEach(([selector,text])=>{const node=$(selector);if(node)node.textContent=text});const labels={
@@ -661,8 +629,6 @@ event.currentTarget.reset();
 const memberRegister=$("#member-register-form"),memberLogin=$("#member-login-form");
 if(memberRegister)handleMemberForm(memberRegister,"/api/members/register");
 if(memberLogin)handleMemberForm(memberLogin,"/api/members/login");
-const honorFilter=$("#honor-filter-button");
-if(honorFilter)honorFilter.addEventListener("click",()=>loadAgentHighlights($("#honor-country")?.value||"",$("#honor-institution")?.value.trim()||""));
 const smartLearningForm=$("#smart-learning-form");
 const smartLearningQuery=$("#smart-learning-query");
 let smartLearningTimer=0;
@@ -705,7 +671,7 @@ loadAgentHighlights();
 loadCatalogCoverage();
 loadPopularSearches();
 if(typeof globalThis.setInterval==="function"&&!globalThis.__learnfreeHighlightsTimer){
-globalThis.__learnfreeHighlightsTimer=globalThis.setInterval(()=>loadAgentHighlights($("#honor-country")?.value||"",$("#honor-institution")?.value.trim()||""),300000);
+globalThis.__learnfreeHighlightsTimer=globalThis.setInterval(()=>loadAgentHighlights(),30*60*1000);
 }
 if(storageUnavailable)$("#status").textContent=state.lang==="ar"?"تعذر الوصول إلى التخزين المحلي في هذا المتصفح.":"Browser storage is unavailable; saved data may not persist.";
 if("serviceWorker"in navigator&&location.protocol!=="file:")window.addEventListener("load",()=>navigator.serviceWorker.register("./service-worker.js").catch(error=>console.error("LEARN FREE offline support could not be enabled.",error)));

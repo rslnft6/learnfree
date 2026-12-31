@@ -710,42 +710,34 @@ async function handleApi(request, env, url) {
     return json({ works: works.results || [] });
   }
   if (url.pathname === "/api/catalog/honors" && request.method === "GET") {
-    const country = trim(url.searchParams.get("country")).slice(0, 80);
-    const institution = trim(url.searchParams.get("institution")).slice(0, 120);
-    const limit = Math.min(200, Math.max(1, Number.parseInt(url.searchParams.get("limit") || "100", 10) || 100));
-    const countryAliases = {
-      EG:["EG","Egypt","مصر"], SA:["SA","Saudi Arabia","السعودية"], AE:["AE","United Arab Emirates","الإمارات"],
-      IQ:["IQ","Iraq","العراق"], MA:["MA","Morocco","المغرب"], TN:["Tunisia","Tunis","تونس"], DZ:["DZ","Algeria","الجزائر"],
-      JO:["JO","Jordan","الأردن"], US:["US","United States","USA"], GB:["GB","United Kingdom","UK"],
-      FR:["FR","France"], DE:["DE","Germany"], IT:["Italy","Italia"], ES:["ES","Spain"], TR:["TR","Türkiye","Turkey"],
-      IN:["IN","India"], CN:["CN","China"], JP:["JP","Japan"], BR:["BR","Brazil"], AU:["AU","Australia"]
-    };
-    let scholarQuery = "SELECT id, name, name_ar, field, country, works_count, citations_count, openalex_id FROM scholars";
-    const scholarValues = [];
-    if (country) {
-      const aliases = countryAliases[country] || [country];
-      scholarQuery += " WHERE " + aliases.map(() => "lower(country) = lower(?)").join(" OR ");
-      scholarValues.push(...aliases);
-    }
-    scholarQuery += " ORDER BY CASE WHEN featured = 1 THEN 0 ELSE 1 END, citations_count DESC, works_count DESC LIMIT ?";
-    scholarValues.push(limit);
-    let institutionQuery = "SELECT id, name, name_ar, country, city, website, openalex_id FROM universities";
-    const institutionValues = [];
-    if (institution) {
-      institutionQuery += " WHERE lower(name) LIKE lower(?) OR lower(name_ar) LIKE lower(?)";
-      institutionValues.push(`%${institution}%`, `%${institution}%`);
-    }
-    institutionQuery += " ORDER BY updated_at DESC LIMIT ?";
-    institutionValues.push(limit);
-    const [scholars, institutions] = await Promise.all([
-      env.DB.prepare(scholarQuery).bind(...scholarValues).all(),
-      env.DB.prepare(institutionQuery).bind(...institutionValues).all()
-    ]);
+    const cursor = trim(url.searchParams.get("cursor")) === "*" ? "*" : trim(url.searchParams.get("cursor")).slice(0, 300);
+    const endpoint = new URL("https://api.openalex.org/authors");
+    endpoint.searchParams.set("per-page", "100");
+    endpoint.searchParams.set("sort", "cited_by_count:desc");
+    endpoint.searchParams.set("cursor", cursor || "*");
+    endpoint.searchParams.set("select", "id,display_name,orcid,works_count,cited_by_count,x_concepts,last_known_institutions");
+    endpoint.searchParams.set("mailto", "rslnft6@gmail.com");
+    const response = await fetch(endpoint, { headers: { "user-agent": "LEARN-FREE/1.0 (mailto:rslnft6@gmail.com)" } });
+    if (!response.ok) throw new Error(`OpenAlex authors returned ${response.status}`);
+    const data = await response.json();
+    const scholars = (data.results || []).filter(author => author.id).map(author => ({
+      id: author.id,
+      name: trim(author.display_name),
+      field: (author.x_concepts || []).find(concept => concept.level === 1)?.display_name
+        || (author.x_concepts || []).find(concept => concept.display_name)?.display_name
+        || "",
+      institution: (author.last_known_institutions || []).find(item => item.display_name)?.display_name || "",
+      works_count: Number(author.works_count || 0),
+      citations_count: Number(author.cited_by_count || 0),
+      openalex_id: author.id
+    }));
     return json({
-      scope: "source-indexed tribute",
-      scholars: (scholars.results || []).filter(item => item.openalex_id),
-      institutions: institutions.results || [],
-      disclaimer: "Recognition is based on source-index metadata, not a complete global ranking or endorsement."
+      scope: "live global tribute",
+      scholars,
+      institutions: [],
+      nextCursor: trim(data.meta?.next_cursor),
+      totalCount: Number(data.meta?.count || 0),
+      disclaimer: "Live source-index tribute. The list is paged from OpenAlex and is not a complete roster or scientific ranking."
     });
   }
   if (url.pathname === "/api/catalog/achievements" && request.method === "GET") {

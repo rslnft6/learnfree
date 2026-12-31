@@ -12,7 +12,7 @@ test("Arabic interface starts in RTL and includes localized controls", () => {
   const app = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
   assert.match(html, /<html lang="ar" dir="rtl"/);
   assert.match(html, /دخول المساحات التعليمية/);
-  assert.match(html, /عرض الشريط حسب الاختيار/);
+  assert.match(html, /تكريم علماء العالم/);
   assert.match(app, /Object\.assign\(dict\.ar/);
   assert.match(app, /supportedLanguages/);
 });
@@ -136,18 +136,34 @@ test("catalog coverage exposes source-index scope and limits", async () => {
 });
 
 test("global honors return source-indexed records only", async () => {
-  const DB = database();
-  const response = await worker.fetch(makeRequest("/api/catalog/honors?country=EG&limit=25"), { DB });
-  assert.equal(response.status, 200);
-  const honors = await response.json();
-  assert.equal(honors.scope, "source-indexed tribute");
-  assert.ok(Array.isArray(honors.scholars));
-  assert.ok(Array.isArray(honors.institutions));
-  assert.match(honors.disclaimer, /complete global ranking/);
-  assert.ok(DB.calls.some(call =>
-    call.sql.includes("FROM scholars")
-    && call.values.includes("Egypt")
-  ));
+  const originalFetch = global.fetch;
+  global.fetch = async input => {
+    assert.equal(new URL(input).origin, "https://api.openalex.org");
+    assert.equal(new URL(input).searchParams.get("cursor"), "*");
+    return new Response(JSON.stringify({
+      meta: { count: 1, next_cursor: "next-page" },
+      results: [{
+        id: "https://openalex.org/A1",
+        display_name: "Example Scientist",
+        works_count: 42,
+        cited_by_count: 700,
+        x_concepts: [{ level: 1, display_name: "Physics" }],
+        last_known_institutions: [{ display_name: "Example University" }]
+      }]
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const DB = database();
+    const response = await worker.fetch(makeRequest("/api/catalog/honors?cursor=*"), { DB });
+    assert.equal(response.status, 200);
+    const honors = await response.json();
+    assert.equal(honors.scope, "live global tribute");
+    assert.equal(honors.nextCursor, "next-page");
+    assert.equal(honors.scholars[0].name, "Example Scientist");
+    assert.equal(honors.scholars[0].institution, "Example University");
+  } finally {
+    global.fetch = originalFetch;
+  }
 });
 
 test("health reports the configured D1 binding", async () => {

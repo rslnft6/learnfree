@@ -258,10 +258,15 @@ test("the live honor strip does not contain hardcoded repeated entries", () => {
 test("the honor strip uses source-linked scholar and institution records", () => {
   const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
   const styles = fs.readFileSync(path.join(root, "styles.css"), "utf8");
-  assert.match(app, /\/api\/catalog\/honors/);
-  assert.match(app, /Open researcher record/);
-  assert.match(app, /Open institution website/);
+  const entry = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  assert.match(app, /api\.openalex\.org\/authors/);
+  assert.match(app, /state\.honorCursor/);
+  assert.match(app, /30\*60\*1000/);
   assert.match(styles, /\.honor-strip-track a/);
+  assert.match(styles, /240s linear infinite/);
+  assert.match(styles, /position:sticky/);
+  assert.match(entry, /تكريم علماء العالم/);
+  assert.doesNotMatch(entry, /honor-filter/);
 });
 
 test("search results use canonical deduplication and readable source cards", () => {
