@@ -1,0 +1,20 @@
+{
+  "id": "./index.html",
+  "name": "LEARN FREE — Open Knowledge",
+  "short_name": "LEARN FREE",
+  "description": "A free gateway to research, learning, books, data and cultural heritage.",
+  "lang": "en",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#030303",
+  "theme_color": "#030303",
+  "icons": [
+    {
+      "src": "./learnfree-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

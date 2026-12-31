@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://learnfree.rslnft6.workers.dev/sitemap.xml

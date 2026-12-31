@@ -1100,7 +1100,8 @@ export default {
     try {
       if (url.pathname.startsWith("/api/")) return await handleApi(request, env, url);
       if (request.method === "GET" && (STATIC_PATHS.has(url.pathname) || url.pathname.startsWith("/dist/")) && env.ASSETS) {
-        const response = await env.ASSETS.fetch(request);
+        const assetRequest = url.pathname === "/" ? new Request(new URL("/", request.url), request) : request;
+        const response = await env.ASSETS.fetch(assetRequest);
         const headers = new Headers(response.headers);
         headers.set("content-security-policy", CONTENT_SECURITY_POLICY);
         headers.set("x-content-type-options", "nosniff");
