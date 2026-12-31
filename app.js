@@ -293,7 +293,7 @@ Object.assign(dict.ar,{
   smartLearningSearchLabel:"موضوع التعلم",
   smartLearningSubmit:"اعثر على مسار مجاني",
   smartLearningLevel:"مستوى البداية",
-  honorStripTitle:"شريط المعرفة المباشر",
+  honorStripTitle:"تكريم العلماء والمؤسسات عبر سجلات المصادر",
   honorStripStatus:"يُحدّث تلقائيًا كل 5 دقائق"
 });
 Object.assign(dict.en,{
@@ -323,7 +323,7 @@ Object.assign(dict.en,{
   smartLearningSearchLabel:"Learning topic",
   smartLearningSubmit:"Find a free path",
   smartLearningLevel:"Starting level",
-  honorStripTitle:"Live knowledge strip",
+  honorStripTitle:"Tribute to scientists and institutions through source records",
   honorStripStatus:"Updates automatically every 5 minutes"
 });
 const freeLearningPaths=[
@@ -348,7 +348,7 @@ if(status)status.textContent=state.lang==="ar"
 async function loadAgentHighlights(country="",institution=""){
 if(location.protocol==="file:")return;
 try{
-const endpoint=new URL("/api/agents/highlights",location.origin);
+const endpoint=new URL("/api/catalog/honors",location.origin);
 if(country)endpoint.searchParams.set("country",country);
 if(institution)endpoint.searchParams.set("institution",institution);
 const data=await getJSON(endpoint);
@@ -359,9 +359,17 @@ const scholarItems=(data.scholars||[]).map(s=>{
 const name=state.lang==="ar"&&s.name_ar?s.name_ar:s.name;
 const field=s.field?` — ${s.field}`:"";
 const source=s.openalex_id?(state.lang==="ar"?" — من سجل OpenAlex":" — OpenAlex record"):"";
-return `<span>${esc(name)}${esc(field)}${esc(source)}</span>`;
+const url=safeHttpUrl(s.openalex_id);
+const content=`${esc(name)}${esc(field)}${esc(source)}`;
+return url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(state.lang==="ar"?"افتح سجل الباحث":"Open researcher record")}">${content}</a>`:`<span>${content}</span>`;
 });
-const institutionItems=(data.institutions||[]).map(u=>`<span>${esc(state.lang==="ar"&&u.name_ar?u.name_ar:u.name)} — ${esc(u.country||"جامعة ومؤسسة تعليمية")}</span>`);
+const institutionItems=(data.institutions||[]).map(u=>{
+const name=esc(state.lang==="ar"&&u.name_ar?u.name_ar:u.name);
+const countryName=esc(u.country||"");
+const content=`${name}${countryName?` — ${countryName}`:""}`;
+const url=safeHttpUrl(u.website);
+return url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(state.lang==="ar"?"افتح موقع المؤسسة":"Open institution website")}">${content}</a>`:`<span>${content}</span>`;
+});
 const uniqueText=[...new Set([...scholarItems,...institutionItems])];
 track.insertAdjacentHTML("beforeend",uniqueText.join(""));
 track.dataset.duplicated="false";

@@ -255,6 +255,15 @@ test("the live honor strip does not contain hardcoded repeated entries", () => {
   assert.match(entry, /honor-strip-heading/);
 });
 
+test("the honor strip uses source-linked scholar and institution records", () => {
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const styles = fs.readFileSync(path.join(root, "styles.css"), "utf8");
+  assert.match(app, /\/api\/catalog\/honors/);
+  assert.match(app, /Open researcher record/);
+  assert.match(app, /Open institution website/);
+  assert.match(styles, /\.honor-strip-track a/);
+});
+
 test("the learning-source agent exposes ranked course and video matches", () => {
   const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
   const worker = fs.readFileSync(path.join(root, "worker/index.mjs"), "utf8");

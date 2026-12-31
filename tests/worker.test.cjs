@@ -135,6 +135,21 @@ test("catalog coverage exposes source-index scope and limits", async () => {
   assert.ok(Object.prototype.hasOwnProperty.call(coverage, "achievements"));
 });
 
+test("global honors return source-indexed records only", async () => {
+  const DB = database();
+  const response = await worker.fetch(makeRequest("/api/catalog/honors?country=EG&limit=25"), { DB });
+  assert.equal(response.status, 200);
+  const honors = await response.json();
+  assert.equal(honors.scope, "source-indexed tribute");
+  assert.ok(Array.isArray(honors.scholars));
+  assert.ok(Array.isArray(honors.institutions));
+  assert.match(honors.disclaimer, /complete global ranking/);
+  assert.ok(DB.calls.some(call =>
+    call.sql.includes("FROM scholars")
+    && call.values.includes("Egypt")
+  ));
+});
+
 test("health reports the configured D1 binding", async () => {
   const DB = database();
   const response = await worker.fetch(makeRequest("/api/health"), { DB });

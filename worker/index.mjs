@@ -364,9 +364,8 @@ async function runAgentCycle(env, options = {}) {
             const sourceUrl = landingUrl || oaUrl || (doi ? `https://doi.org/${doi}` : "");
             if (!title || title.length < 8 || !openalexId) continue;
             const workId = `work-${String(openalexId).split("/").pop()}`;
-            const complete = /^https?:\/\//i.test(sourceUrl);
             const workResult = await env.DB.prepare(
-              "INSERT OR IGNORE INTO catalog_works (id, scholar_id, openalex_id, title, doi, source_url, publication_year, work_type, venue, citations_count, is_oa, status, source, raw_json, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'openalex', ?, CASE WHEN ? THEN datetime('now') ELSE NULL END)"
+              "INSERT OR IGNORE INTO catalog_works (id, scholar_id, openalex_id, title, doi, source_url, publication_year, work_type, venue, citations_count, is_oa, status, source, raw_json, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'openalex', ?, NULL)"
             ).bind(
               workId,
               candidate.id,
@@ -379,14 +378,11 @@ async function runAgentCycle(env, options = {}) {
               trim(work.primary_location?.source?.display_name),
               Number(work.cited_by_count || 0),
               work.open_access?.is_oa ? 1 : 0,
-              complete ? "approved" : "pending",
-              JSON.stringify(work),
-              complete ? 1 : 0
+              JSON.stringify(work)
             ).run();
             if (workResult.meta?.changes) {
               report.worksAdded++;
-              if (complete) report.worksApproved++;
-              else report.worksPending++;
+              report.worksPending++;
             }
           }
         } catch (cause) {
@@ -422,9 +418,8 @@ async function runAgentCycle(env, options = {}) {
           const sourceUrl = landingUrl || oaUrl || (doi ? `https://doi.org/${doi}` : "");
           if (!title || title.length < 8 || !openalexId) continue;
           const workId = `work-${String(openalexId).split("/").pop()}`;
-          const complete = /^https?:\/\//i.test(sourceUrl);
           const workResult = await env.DB.prepare(
-            "INSERT OR IGNORE INTO catalog_works (id, scholar_id, openalex_id, title, doi, source_url, publication_year, work_type, venue, citations_count, is_oa, status, source, raw_json, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'openalex', ?, CASE WHEN ? THEN datetime('now') ELSE NULL END)"
+            "INSERT OR IGNORE INTO catalog_works (id, scholar_id, openalex_id, title, doi, source_url, publication_year, work_type, venue, citations_count, is_oa, status, source, raw_json, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'openalex', ?, NULL)"
           ).bind(
             workId,
             scholar.id,
@@ -437,14 +432,11 @@ async function runAgentCycle(env, options = {}) {
             trim(work.primary_location?.source?.display_name),
             Number(work.cited_by_count || 0),
             work.open_access?.is_oa ? 1 : 0,
-            complete ? "approved" : "pending",
-            JSON.stringify(work),
-            complete ? 1 : 0
+            JSON.stringify(work)
           ).run();
           if (workResult.meta?.changes) {
             report.worksAdded++;
-            if (complete) report.worksApproved++;
-            else report.worksPending++;
+            report.worksPending++;
           }
         }
       } catch (cause) {
@@ -716,6 +708,45 @@ async function handleApi(request, env, url) {
       ? await env.DB.prepare(query).bind(...values).all()
       : await env.DB.prepare(query).all();
     return json({ works: works.results || [] });
+  }
+  if (url.pathname === "/api/catalog/honors" && request.method === "GET") {
+    const country = trim(url.searchParams.get("country")).slice(0, 80);
+    const institution = trim(url.searchParams.get("institution")).slice(0, 120);
+    const limit = Math.min(200, Math.max(1, Number.parseInt(url.searchParams.get("limit") || "100", 10) || 100));
+    const countryAliases = {
+      EG:["EG","Egypt","مصر"], SA:["SA","Saudi Arabia","السعودية"], AE:["AE","United Arab Emirates","الإمارات"],
+      IQ:["IQ","Iraq","العراق"], MA:["MA","Morocco","المغرب"], TN:["Tunisia","Tunis","تونس"], DZ:["DZ","Algeria","الجزائر"],
+      JO:["JO","Jordan","الأردن"], US:["US","United States","USA"], GB:["GB","United Kingdom","UK"],
+      FR:["FR","France"], DE:["DE","Germany"], IT:["Italy","Italia"], ES:["ES","Spain"], TR:["TR","Türkiye","Turkey"],
+      IN:["IN","India"], CN:["CN","China"], JP:["JP","Japan"], BR:["BR","Brazil"], AU:["AU","Australia"]
+    };
+    let scholarQuery = "SELECT id, name, name_ar, field, country, works_count, citations_count, openalex_id FROM scholars";
+    const scholarValues = [];
+    if (country) {
+      const aliases = countryAliases[country] || [country];
+      scholarQuery += " WHERE " + aliases.map(() => "lower(country) = lower(?)").join(" OR ");
+      scholarValues.push(...aliases);
+    }
+    scholarQuery += " ORDER BY CASE WHEN featured = 1 THEN 0 ELSE 1 END, citations_count DESC, works_count DESC LIMIT ?";
+    scholarValues.push(limit);
+    let institutionQuery = "SELECT id, name, name_ar, country, city, website, openalex_id FROM universities";
+    const institutionValues = [];
+    if (institution) {
+      institutionQuery += " WHERE lower(name) LIKE lower(?) OR lower(name_ar) LIKE lower(?)";
+      institutionValues.push(`%${institution}%`, `%${institution}%`);
+    }
+    institutionQuery += " ORDER BY updated_at DESC LIMIT ?";
+    institutionValues.push(limit);
+    const [scholars, institutions] = await Promise.all([
+      env.DB.prepare(scholarQuery).bind(...scholarValues).all(),
+      env.DB.prepare(institutionQuery).bind(...institutionValues).all()
+    ]);
+    return json({
+      scope: "source-indexed tribute",
+      scholars: (scholars.results || []).filter(item => item.openalex_id),
+      institutions: institutions.results || [],
+      disclaimer: "Recognition is based on source-index metadata, not a complete global ranking or endorsement."
+    });
   }
   if (url.pathname === "/api/catalog/achievements" && request.method === "GET") {
     const scholarId = trim(url.searchParams.get("scholar")).slice(0, 100);
