@@ -278,6 +278,18 @@ test("search results use canonical deduplication and readable source cards", () 
   assert.match(entry, /<h1 id="headline"/);
 });
 
+test("the interface provides a menu and one unified learning entry", () => {
+  const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  const entry = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const styles = fs.readFileSync(path.join(root, "styles.css"), "utf8");
+  assert.match(entry, /<details class="site-menu"/);
+  assert.match(entry, /id="free-learning-discovery"/);
+  assert.match(app, /smart-learning-plan/);
+  assert.match(app, /data-menu-section/);
+  assert.match(app, /api\.openalex\.org\/authors/);
+  assert.match(styles, /\.menu-section\{display:none\}/);
+});
+
 test("the learning-source agent exposes ranked course and video matches", () => {
   const app = fs.readFileSync(path.join(root, "app.js"), "utf8");
   const worker = fs.readFileSync(path.join(root, "worker/index.mjs"), "utf8");

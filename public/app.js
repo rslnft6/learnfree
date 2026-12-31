@@ -303,6 +303,10 @@ Object.assign(dict.ar,{
   smartLearningSearchLabel:"موضوع التعلم",
   smartLearningSubmit:"اعثر على مسار مجاني",
   smartLearningLevel:"مستوى البداية",
+  mainMenu:"القائمة",
+  honorMenu:"تكريم العلماء",
+  coachMenu:"مسار تعليمي مجاني",
+  contributorsMenu:"المساهمون",
   honorStripTitle:"تكريم العلماء والمؤسسات عبر سجلات المصادر",
   honorStripStatus:"يُحدّث تلقائيًا كل 5 دقائق"
 });
@@ -333,6 +337,10 @@ Object.assign(dict.en,{
   smartLearningSearchLabel:"Learning topic",
   smartLearningSubmit:"Find a free path",
   smartLearningLevel:"Starting level",
+  mainMenu:"Menu",
+  honorMenu:"Scientist tributes",
+  coachMenu:"Free learning path",
+  contributorsMenu:"Contributors",
   honorStripTitle:"Tribute to scientists and institutions through source records",
   honorStripStatus:"Updates automatically every 5 minutes"
 });
@@ -389,7 +397,41 @@ const now=new Date();
 const time=now.toLocaleTimeString(state.lang,{hour:"2-digit",minute:"2-digit"});
 status.textContent=state.lang==="ar"?`تُحدّث تلقائيًا كل 5 دقائق · آخر تحديث ${time}`:`Updates automatically every 5 minutes · last updated ${time}`;
 }
-}catch(error){console.warn("LEARN FREE could not load live knowledge highlights.",error)}
+}catch(error){
+  console.warn("LEARN FREE catalog highlights unavailable; loading the source index directly.",error);
+  try{
+    const track=document.querySelector(".honor-strip-track");
+    if(!track)return;
+    const authorUrl=new URL("https://api.openalex.org/authors");
+    authorUrl.searchParams.set("per-page","30");
+    authorUrl.searchParams.set("sort","cited_by_count:desc");
+    authorUrl.searchParams.set("select","id,display_name,orcid,works_count,cited_by_count,x_concepts,last_known_institutions");
+    if(institution)authorUrl.searchParams.set("search",institution);
+    else if(country)authorUrl.searchParams.set("search",country);
+    authorUrl.searchParams.set("mailto","rslnft6@gmail.com");
+    const response=await getJSON(authorUrl);
+    track.replaceChildren();
+    const items=(response.results||[]).filter(author=>author.id).map(author=>{
+      const field=(author.x_concepts||[]).find(item=>item.level===1||item.level===0)?.display_name||(author.x_concepts||[])[0]?.display_name||"";
+      const institutionName=(author.last_known_institutions||[])[0]?.display_name||"";
+      const works=Number(author.works_count||0).toLocaleString(state.lang);
+      const citations=Number(author.cited_by_count||0).toLocaleString(state.lang);
+      const detail=[field,institutionName].filter(Boolean).join(" · ");
+      const achievements=state.lang==="ar"?`${works} عملًا · ${citations} استشهادًا`:`${works} works · ${citations} citations`;
+      const content=`${esc(author.display_name)}${detail?` — ${esc(detail)}`:""} — ${esc(achievements)} — OpenAlex`;
+      return `<a href="${esc(safeHttpUrl(author.id)||"https://openalex.org/")}" target="_blank" rel="noopener noreferrer" title="${esc(state.lang==="ar"?"افتح السجل العلمي":"Open source profile")}">${content}</a>`;
+    });
+    track.insertAdjacentHTML("beforeend",[...new Set(items)].join(""));
+    track.dataset.duplicated="false";
+    const status=$("#honor-strip-status");
+    if(status){
+      const time=new Date().toLocaleTimeString(state.lang,{hour:"2-digit",minute:"2-digit"});
+      status.textContent=state.lang==="ar"?`تحديث مباشر من OpenAlex · آخر تحديث ${time}`:`Live source-index update · last updated ${time}`;
+    }
+  }catch(fallbackError){
+    console.warn("LEARN FREE could not load the OpenAlex fallback.",fallbackError);
+  }
+}
 }
 function renderStaticCopy(){Object.entries(staticCopy[state.lang]||staticCopy.en).forEach(([selector,text])=>{const node=$(selector);if(node)node.textContent=text});const labels={
   "#message-form label":state.lang==="ar"?["الاسم الظاهر","رسالتك"]:["Display name","Your message"],
@@ -530,6 +572,16 @@ async function loadSmartLearningSuggestions(query,submit=false){
     $("#smart-learning-status").textContent=state.lang==="ar"?"تعذر الاتصال بالوكيل حاليًا؛ جرّب رابطًا مجانيًا من المكتبة أدناه.":"The learning agent is temporarily unavailable; use a free source below.";
   }
   if(submit){
+    try{
+      const level=$("#smart-learning-level")?.value||"beginner";
+      const response=await fetch("/api/learning/plan",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({goal:input,level})});
+      const plan=await response.json();
+      if(response.ok&&Array.isArray(plan.steps)){
+        const planMarkup='<article class="smart-learning-plan"><b>'+esc(plan.title)+"</b><span>"+esc(plan.note)+"</span><ol>"+plan.steps.map(step=>'<li><a href="'+esc(safeHttpUrl(step.sourceUrl)||"#")+'" target="_blank" rel="noopener noreferrer">'+esc(step.title)+" ↗</a></li>").join("")+"</ol></article>";
+        $("#smart-learning-suggestions").insertAdjacentHTML("afterbegin",planMarkup);
+        $("#smart-learning-status").textContent=state.lang==="ar"?"تم إعداد مسار تعلّم مجاني في نفس الخطوة.":"A free learning path is ready in this step.";
+      }
+    }catch(error){console.warn("LEARN FREE could not build the learning plan.",error)}
     $("#smart-learning-suggestions").scrollIntoView({behavior:"smooth",block:"nearest"});
   }
 }
@@ -631,6 +683,22 @@ loadSmartLearningSuggestions(button.dataset.learningQuery,true);
 });
 });
 const directoryForm=$("#directory-form");if(directoryForm)directoryForm.addEventListener("submit",searchDirectory);const directoryLoadMore=$("#directory-load-more");if(directoryLoadMore)directoryLoadMore.addEventListener("click",loadMoreDirectoryRecords);const directoryKind=$("#directory-kind"),directoryAffiliationWrap=$("#directory-affiliation-wrap");if(directoryKind&&directoryAffiliationWrap){const updateAffiliationVisibility=()=>{directoryAffiliationWrap.hidden=directoryKind.value!=="scientists"};directoryKind.addEventListener("change",updateAffiliationVisibility);updateAffiliationVisibility()}
+const siteMenu=$("#site-menu");
+if(siteMenu){
+  siteMenu.querySelectorAll("[data-menu-section]").forEach(link=>{
+    link.addEventListener("click",()=>{
+      const section=$("#"+link.dataset.menuSection);
+      if(section){
+        document.querySelectorAll(".menu-section.is-open").forEach(openSection=>{
+          if(openSection!==section)openSection.classList.remove("is-open");
+        });
+        section.classList.add("is-open");
+        window.setTimeout(()=>section.scrollIntoView({behavior:"smooth",block:"start"}),0);
+      }
+      siteMenu.open=false;
+    });
+  });
+}
 render();
 loadCommunityResources();
 loadAgentHighlights();
