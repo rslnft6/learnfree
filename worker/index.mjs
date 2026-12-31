@@ -478,7 +478,7 @@ function learningSourceMatches(query, lang) {
     if (provider.format === "video" && /(video|فيديو|شرح|lesson|درس)/.test(text)) score += 4;
     if (!terms.length) score = 0;
     return { ...provider, score, url: `${provider.url}${encoded}`, videoUrl: provider.videoUrl ? `${provider.videoUrl}${encoded}` : "" };
-  }).sort((a,b) => b.score-a.score).slice(0,12).map(provider => ({
+  }).sort((a,b) => b.score-a.score).filter(provider => provider.score > 0).slice(0,8).map(provider => ({
     id: provider.id,
     name: lang === "ar" ? provider.name_ar : provider.name,
     name_en: provider.name,

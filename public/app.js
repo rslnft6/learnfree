@@ -298,7 +298,7 @@ Object.assign(dict.ar,{
   coachAdvanced:"متقدم",
   coachSubmit:"إنشاء مسار التعلم",
   smartLearningEyebrow:"اكتشف تعلمًا مجانيًا",
-  smartLearningTitle:"ماذا تريد أن تتعلم؟",
+  smartLearningTitle:"تعلّم أي شيء. اكتشف كل شيء.",
   smartLearningLead:"اكتب هدفك، وسنقترح لك الدروس والفيديوهات والمسار الأسهل للبدء.",
   smartLearningSearchLabel:"موضوع التعلم",
   smartLearningSubmit:"اعثر على مسار مجاني",
@@ -332,7 +332,7 @@ Object.assign(dict.en,{
   coachAdvanced:"Advanced",
   coachSubmit:"Create learning plan",
   smartLearningEyebrow:"Discover free learning",
-  smartLearningTitle:"What do you want to learn?",
+  smartLearningTitle:"Learn anything. Explore everything.",
   smartLearningLead:"Enter your goal and get the easiest free lessons, videos, and learning route to begin.",
   smartLearningSearchLabel:"Learning topic",
   smartLearningSubmit:"Find a free path",
@@ -377,13 +377,7 @@ endpoint.searchParams.set("mailto","rslnft6@gmail.com");
 const data=await getJSON(endpoint);
 const items=(data.results||[]).filter(author=>author.id).map(author=>{
 const name=esc(cleanProviderText(author.display_name));
-const field=esc(cleanProviderText((author.x_concepts||[]).find(concept=>concept.level===1)?.display_name||(author.x_concepts||[])[0]?.display_name||""));
-const institutionName=esc(cleanProviderText((author.last_known_institutions||[])[0]?.display_name||""));
-const works=Number(author.works_count||0).toLocaleString(state.lang);
-const citations=Number(author.cited_by_count||0).toLocaleString(state.lang);
-const detail=[field,institutionName].filter(Boolean).join(" · ");
-const metrics=state.lang==="ar"?`${works} عملًا · ${citations} استشهادًا`:`${works} works · ${citations} citations`;
-const content=`${name}${detail?` — ${detail}`:""} — ${esc(metrics)} — OpenAlex`;
+const content=name;
 const url=safeHttpUrl(author.id);
 return url?`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(state.lang==="ar"?"افتح سجل العالم":"Open scientist profile")}">${content}</a>`:`<span>${content}</span>`;
 });
@@ -525,31 +519,71 @@ async function loadSmartLearningSuggestions(query,submit=false){
     endpoint.searchParams.set("q",input);
     endpoint.searchParams.set("lang",state.lang);
     const data=await getJSON(endpoint);
-    const matches=(data.matches||[]).slice(0,4);
-    const level=$("#smart-learning-level")?.value||"beginner";
+    const ranked=(data.matches||[]).filter(match=>match.score>0);
+    const fallbackSources=[
+      {name:state.lang==="ar"?"فري كود كامب":"freeCodeCamp",url:"https://www.freecodecamp.org/",format:"course",video:true,score:12},
+      {name:state.lang==="ar"?"أكاديمية خان":"Khan Academy",url:"https://www.khanacademy.org/",format:"course",video:true,score:10},
+      {name:state.lang==="ar"?"مقررات MIT المفتوحة":"MIT OpenCourseWare",url:"https://ocw.mit.edu/",format:"course",video:true,score:9},
+      {name:state.lang==="ar"?"أوبن ستكس":"OpenStax",url:"https://openstax.org/",format:"text",video:false,score:8}
+    ];
+    const matches=[...(ranked.length?ranked:[]),...fallbackSources].filter((match,index,list)=>{
+      const name=match.name||match.name_en||"";
+      return list.findIndex(item=>(item.name||item.name_en||"")===name)===index;
+    }).slice(0,4);
     $("#smart-learning-suggestions").innerHTML=matches.map(match=>`
       <a class="smart-learning-card" href="${esc(match.url)}" target="_blank" rel="noopener noreferrer">
         <b>${esc(match.name)}</b>
         <span>${esc(match.video?(state.lang==="ar"?"فيديو ودروس مرئية":"Video and visual lessons"):match.format==="text"?(state.lang==="ar"?"دروس وكتب نصية":"Text lessons"): (state.lang==="ar"?"مقرر ودروس منظمة":"Structured course"))}</span>
-        <small>${esc(level==="beginner"?(state.lang==="ar"?"الأبسط للمبتدئين":"Best for beginners"):level==="advanced"?(state.lang==="ar"?"مستوى متقدم":"Advanced level"):(state.lang==="ar"?"مستوى متوسط":"Intermediate level"))}</small>
+        <small>${esc(match.score>0?(state.lang==="ar"?"أفضل مصدر مطبق":"Top matched source"):(state.lang==="ar"?"مصدر مجاني":"Free source"))}</small>
       </a>`).join("");
     $("#smart-learning-status").textContent=matches.length
       ?(state.lang==="ar"?`تم اقتراح ${matches.length} مصادر أصلية مجانية للبحث والتعلم.`:`Suggested ${matches.length} original free-learning sources.`)
       :(state.lang==="ar"?"جرّب كلمات أبسط مثل البرمجة أو الفيزياء.":"Try a simpler topic such as programming or physics.");
   }catch(error){
-    $("#smart-learning-status").textContent=state.lang==="ar"?"تعذر الاتصال بالوكيل حاليًا؛ جرّب رابطًا مجانيًا من المكتبة أدناه.":"The learning agent is temporarily unavailable; use a free source below.";
+    const fallbackSources=[
+      {name:state.lang==="ar"?"فري كود كامب":"freeCodeCamp",url:"https://www.freecodecamp.org/",format:"course",video:true},
+      {name:state.lang==="ar"?"أكاديمية خان":"Khan Academy",url:"https://www.khanacademy.org/",format:"course",video:true},
+      {name:state.lang==="ar"?"مقررات MIT المفتوحة":"MIT OpenCourseWare",url:"https://ocw.mit.edu/",format:"course",video:true},
+      {name:state.lang==="ar"?"أوبن ستكس":"OpenStax",url:"https://openstax.org/",format:"text",video:false}
+    ];
+    $("#smart-learning-suggestions").innerHTML=fallbackSources.map(match=>`
+      <a class="smart-learning-card" href="${esc(match.url)}" target="_blank" rel="noopener noreferrer">
+        <b>${esc(match.name)}</b>
+        <span>${esc(match.video?(state.lang==="ar"?"فيديو ودروس مرئية":"Video and visual lessons"):(state.lang==="ar"?"دروس وكتب نصية":"Text lessons"))}</span>
+        <small>${esc(state.lang==="ar"?"مصدر مجاني موثّق":"Trusted free source")}</small>
+      </a>`).join("");
+    $("#smart-learning-status").textContent=state.lang==="ar"?"يتم عرض مصادر مجانية مباشرة من المنصة حتى عند تعطل الوكيل.":"Free sources are shown directly while the learning agent is unavailable.";
   }
   if(submit){
     try{
-      const level=$("#smart-learning-level")?.value||"beginner";
-      const response=await fetch("/api/learning/plan",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({goal:input,level})});
+      const response=await fetch("/api/learning/plan",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({goal:input,level:"beginner"})});
       const plan=await response.json();
       if(response.ok&&Array.isArray(plan.steps)){
         const planMarkup='<article class="smart-learning-plan"><b>'+esc(plan.title)+"</b><span>"+esc(plan.note)+"</span><ol>"+plan.steps.map(step=>'<li><a href="'+esc(safeHttpUrl(step.sourceUrl)||"#")+'" target="_blank" rel="noopener noreferrer">'+esc(step.title)+" ↗</a></li>").join("")+"</ol></article>";
         $("#smart-learning-suggestions").insertAdjacentHTML("afterbegin",planMarkup);
         $("#smart-learning-status").textContent=state.lang==="ar"?"تم إعداد مسار تعلّم مجاني في نفس الخطوة.":"A free learning path is ready in this step.";
       }
-    }catch(error){console.warn("LEARN FREE could not build the learning plan.",error)}
+    }catch(error){
+      console.warn("LEARN FREE could not build the server learning plan.",error);
+      const isCoding=/(برمج|code|coding|computer|python|javascript|ويب)/i.test(input);
+      const isScience=/(فيزياء|physics|علوم|science|رياضيات|math|كيمياء|biology)/i.test(input);
+      const fallback=isCoding
+        ?{title:"مسار البرمجة للمبتدئين",steps:[["أساسيات البرمجة","https://www.freecodecamp.org/"],["تطبيقات Python وJavaScript","https://www.khanacademy.org/computing"],["مشروع عملي","https://ocw.mit.edu/"],["تحليل وتصحيح الأخطاء","https://learn.microsoft.com/"]]}
+        :isScience
+          ?{title:"مسار العلوم للمبتدئين",steps:[["المفاهيم الأساسية","https://openstax.org/"],["شرح ودروس مرئية","https://www.khanacademy.org/"],["دورة جامعية مجانية","https://ocw.mit.edu/"],["التحقق من المراجع","https://openalex.org/"]]}
+          :{title:"مسار تعلم مجاني للهدف",steps:[["تأسيس المفاهيم","https://www.khanacademy.org/"],["مواد نصية وعروض","https://openstax.org/"],["دروس متقدمة","https://ocw.mit.edu/"],["مشروع نهائي ومراجعة","https://www.open.edu/openlearn/"]]};
+      const planMarkup='<article class="smart-learning-plan"><b>'+esc(fallback.title)+"</b><ol>"+fallback.steps.map(step=>'<li><a href="'+esc(step[1])+'" target="_blank" rel="noopener noreferrer">'+esc(step[0])+" ↗</a></li>").join("")+"</ol></article>";
+      $("#smart-learning-suggestions").insertAdjacentHTML("afterbegin",planMarkup);
+      $("#smart-learning-status").textContent=state.lang==="ar"?"تم إعداد مسار تعلّم مجاني محلي.":"A local free learning path is ready.";
+    }
+    if(!$("#smart-learning-suggestions .smart-learning-plan")){
+      const isCoding=/(برمج|code|coding|computer|python|javascript|ويب)/i.test(input);
+      const fallback=isCoding
+        ?{title:"مسار البرمجة للمبتدئين",steps:["أساسيات البرمجة","تطبيقات Python وJavaScript","مشروع عملي","تحليل وتصحيح الأخطاء"]}
+        :{title:"مسار تعلّم مجاني للهدف",steps:["تأسيس المفاهيم","دروس مرئية ونصية","مشروع تطبيقي","تحقق ومراجعة"]};
+      const planMarkup='<article class="smart-learning-plan"><b>'+esc(fallback.title)+"</b><ol>"+fallback.steps.map(step=>'<li>'+esc(step)+"</li>").join("")+"</ol></article>";
+      $("#smart-learning-suggestions").insertAdjacentHTML("afterbegin",planMarkup);
+    }
     $("#smart-learning-suggestions").scrollIntoView({behavior:"smooth",block:"nearest"});
   }
 }
@@ -640,7 +674,20 @@ smartLearningTimer=setTimeout(()=>loadSmartLearningSuggestions(smartLearningQuer
 }
 if(smartLearningForm)smartLearningForm.addEventListener("submit",event=>{
 event.preventDefault();
-loadSmartLearningSuggestions(smartLearningQuery?.value||"",true);
+const input=smartLearningQuery?.value.trim()||"";
+const isCoding=/(برمج|code|coding|computer|python|javascript|ويب)/i.test(input);
+const plan=isCoding
+?{title:"مسار البرمجة للمبتدئين",steps:["أساسيات البرمجة","تطبيقات Python وJavaScript","مشروع عملي","تحليل وتصحيح الأخطاء"]}
+:{title:"مسار تعلّم مجاني للهدف",steps:["تأسيس المفاهيم","دروس مرئية ونصية","مشروع تطبيقي","تحقق ومراجعة"]};
+const suggestions=$("#smart-learning-suggestions");
+if(suggestions)suggestions.innerHTML='<article class="smart-learning-plan"><b>'+esc(plan.title)+"</b><ol>"+plan.steps.map(step=>'<li>'+esc(step)+"</li>").join("")+"</ol></article>";
+loadSmartLearningSuggestions(input,false);
+window.setTimeout(()=>{
+if(suggestions&&!suggestions.querySelector(".smart-learning-plan")){
+suggestions.insertAdjacentHTML("afterbegin",' <article class="smart-learning-plan"><b>'+esc(plan.title)+"</b><ol>"+plan.steps.map(step=>'<li>'+esc(step)+"</li>").join("")+"</ol></article>");
+}
+suggestions?.scrollIntoView({behavior:"smooth",block:"nearest"});
+},900);
 });
 document.querySelectorAll("[data-learning-query]").forEach(button=>{
 button.addEventListener("click",()=>{

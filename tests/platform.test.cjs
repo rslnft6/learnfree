@@ -263,7 +263,7 @@ test("the honor strip uses source-linked scholar and institution records", () =>
   assert.match(app, /state\.honorCursor/);
   assert.match(app, /30\*60\*1000/);
   assert.match(styles, /\.honor-strip-track a/);
-  assert.match(styles, /240s linear infinite/);
+  assert.match(styles, /600s linear infinite/);
   assert.match(styles, /position:sticky/);
   assert.match(entry, /تكريم علماء العالم/);
   assert.doesNotMatch(entry, /honor-filter/);
@@ -289,6 +289,8 @@ test("the interface provides a menu and one unified learning entry", () => {
   const styles = fs.readFileSync(path.join(root, "styles.css"), "utf8");
   assert.match(entry, /<details class="site-menu"/);
   assert.match(entry, /id="free-learning-discovery"/);
+  assert.doesNotMatch(entry, /smart-learning-level/);
+  assert.doesNotMatch(entry, /Learn anything.*Explore everything/);
   assert.match(app, /smart-learning-plan/);
   assert.match(app, /data-menu-section/);
   assert.match(app, /api\.openalex\.org\/authors/);

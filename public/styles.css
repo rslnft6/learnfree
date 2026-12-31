@@ -67,7 +67,7 @@ input,select,textarea{background:#080808}
 .smart-learning-card small{color:var(--gold)}
 .honor-strip{position:sticky;top:76px;z-index:9;overflow:hidden;border-block:1px solid #ffffff12;background:#080808f2;color:#dce7ed;backdrop-filter:blur(12px)}
 .honor-strip-heading{display:flex;justify-content:center;gap:12px;padding:8px 18px 0;font-size:12px}.honor-strip-heading span{color:var(--muted)}
-.honor-strip-track{display:flex;width:max-content;gap:36px;padding:10px 0;animation:honor-scroll 240s linear infinite}
+.honor-strip-track{display:flex;width:max-content;gap:36px;padding:10px 0;animation:honor-scroll 600s linear infinite}
 .honor-strip-track span{white-space:nowrap;font-size:12px;font-weight:750;letter-spacing:.01em}
 .honor-strip-track span::after{content:"◆";margin-inline-start:36px;color:var(--gold)}
 .honor-strip-track a{white-space:nowrap;font-size:12px;font-weight:750;letter-spacing:.01em;color:var(--text);text-decoration:none}
